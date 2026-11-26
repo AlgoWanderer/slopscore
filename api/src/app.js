@@ -30,7 +30,9 @@ export function createApp({ queue, staticDir, scanLimit = 10 }) {
     message: { error: { code: 'rate_limited', message: 'Too many scans from you. Try again in a few minutes.' } },
   });
 
-  app.get('/api/health', (_req, res) => res.json({ ok: true, db: mongoose.connection.readyState === 1, queue: queue.size }));
+  // RENDER_GIT_COMMIT is set by Render: it shows which commit is live.
+  const version = process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? 'local';
+  app.get('/api/health', (_req, res) => res.json({ ok: true, db: mongoose.connection.readyState === 1, queue: queue.size, version }));
 
   app.post('/api/scans', scanLimiter, async (req, res, next) => {
     try {
