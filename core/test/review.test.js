@@ -96,6 +96,7 @@ describe('secrets', () => {
       expect(isPlaceholderSecret(`const k = "${key}";`, 'test/pay.test.js')).toBe(true);
       expect(isPlaceholderSecret(`const k = "${key}";`, 'src/pay.js')).toBe(false);
     }
+    expect(isPlaceholderSecret('Example: `sk_' + 'test_1234567890abcdef`', 'README.md')).toBe(true);
     expect(isPlaceholderSecret('const k = `-----BEGIN PRIVATE KEY-----\nMIIEv\n-----END PRIVATE KEY-----`;', 'test/a.test.js')).toBe(true);
     expect(isPlaceholderSecret(`const k = "${AWS}";`, 'test/a.test.js')).toBe(false);
   });

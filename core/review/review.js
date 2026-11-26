@@ -39,7 +39,7 @@ function hasSequence(s) {
   return false;
 }
 
-/** Used only for tests, samples and fixtures: a real key found there still counts. */
+/** Used only for tests, samples, fixtures and docs: a real-looking key found there still counts. */
 function looksFakeKey(lineText, match, shape) {
   if (shape.kind === 'PRIVATE_KEY') {
     const body = lineText.match(/-----BEGIN[^-]*-----([\s\S]*?)-----END/)?.[1];
@@ -60,7 +60,7 @@ export function isPlaceholderSecret(lineText, file = '') {
   if (!shape) return false;
   const match = lineText.match(new RegExp(`${shape.re.source}[^\\s'"\`]*`))?.[0] ?? '';
   if (PLACEHOLDER_TEXT.test(match)) return true;
-  if (isNonProduction(file) && looksFakeKey(lineText, match, shape)) return true;
+  if ((isNonProduction(file) || DOC_FILE.test(file)) && looksFakeKey(lineText, match, shape)) return true;
   if (!URI_SHAPES.has(shape.kind)) return false;
   if (DOC_FILE.test(file) || isNonProduction(file) || LOCAL_HOST.test(match)) return true;
   const creds = URI_CREDS.exec(match);
