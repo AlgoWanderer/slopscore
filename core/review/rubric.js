@@ -21,7 +21,7 @@ export const RULES = Object.freeze({
   'eval-call': { title: 'Runs strings as code', points: { critical: 10, high: 6, medium: 2, low: 1 }, cap: 20 },
   'shell-injection': { title: 'Shell command injection risk', points: 6, cap: 12 },
   'unsafe-html': { title: 'Raw HTML injection (XSS) risk', points: 3, cap: 9 },
-  'unsafe-deserialize': { title: 'Unsafe deserialization', points: 4, cap: 8 },
+  'unsafe-deserialize': { title: 'Unsafe deserialization', points: { critical: 8, high: 5, medium: 3, low: 1 }, cap: 8 },
   xxe: { title: 'XML external entities (XXE)', points: { critical: 8, high: 5, medium: 2, low: 1 }, cap: 12 },
   'open-redirect': { title: 'Open redirect', points: 2, cap: 4 },
   // reliability

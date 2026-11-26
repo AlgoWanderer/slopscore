@@ -23,6 +23,38 @@ function functionName(node, ancestors) {
   return 'anonymous function';
 }
 
+// Functions whose output is safe to put into HTML: escapeHtml, sanitize, encodeURIComponent, DOMPurify...
+const HTML_SAFE_CALL = /escape|sanitize|encode|purify/i;
+
+/**
+ * Whether HTML built by this expression is safe: only fixed text, with every changing part passed
+ * through an escaping or sanitizing function. `'<b>' + escapeHtml(name) + '</b>'` and
+ * `['<div>', '</div>'].join('')` are safe; `'<b>' + name + '</b>'` is not.
+ */
+export function isSafeHtml(node) {
+  switch (node?.type) {
+    case 'Literal':
+      return true;
+    case 'TemplateLiteral':
+      return node.expressions.every(isSafeHtml);
+    case 'BinaryExpression':
+      return node.operator === '+' && isSafeHtml(node.left) && isSafeHtml(node.right);
+    case 'ConditionalExpression':
+      return isSafeHtml(node.consequent) && isSafeHtml(node.alternate);
+    case 'CallExpression': {
+      const callee = node.callee;
+      const name = callee?.type === 'Identifier' ? callee.name : callee?.type === 'MemberExpression' ? (callee.property?.name ?? '') : '';
+      const owner = callee?.type === 'MemberExpression' && callee.object?.type === 'Identifier' ? callee.object.name : '';
+      if (HTML_SAFE_CALL.test(name) || HTML_SAFE_CALL.test(owner)) return true;
+      // ['<li>', '</li>'].join('')
+      if (name === 'join' && callee.object?.type === 'ArrayExpression') return callee.object.elements.every(isSafeHtml) && node.arguments.every(isSafeHtml);
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
 function astChecks(file, parsed) {
   const out = [];
   const test = isTestFile(file);
@@ -48,7 +80,7 @@ function astChecks(file, parsed) {
     if (node.type === 'NewExpression' && node.callee?.name === 'Function' && !test) {
       out.push(f('eval-call', 'security', 'medium', file, line, 'new Function() turns a string into code, with the same risks as eval().'));
     }
-    if (node.type === 'AssignmentExpression' && node.left?.type === 'MemberExpression' && ['innerHTML', 'outerHTML'].includes(node.left.property?.name) && node.right?.type !== 'Literal' && !test) {
+    if (node.type === 'AssignmentExpression' && node.left?.type === 'MemberExpression' && ['innerHTML', 'outerHTML'].includes(node.left.property?.name) && !isSafeHtml(node.right) && !test) {
       out.push(f('unsafe-html', 'security', 'medium', file, line, `Setting ${node.left.property.name} from a variable can let attackers inject scripts (XSS). Use textContent or sanitize first.`));
     }
     if (isFunction(node) && node.loc && !test) {
@@ -72,6 +104,25 @@ const PY_USER_INPUT = /\brequest\.|\binput\(|sys\.argv|\bform\[|\bargs\.get\(|\b
 const USER_INPUT = /\breq(?:uest)?\.(?:body|query|params|headers|cookies)|location\.(?:hash|search)|\bprompt\(/;
 const PY_PASS_EXCEPT = /^\s*except(?:\s+[\w.(), ]+)?(?:\s+as\s+\w+)?\s*:\s*(?:pass|\.\.\.)\s*$/;
 
+/**
+ * pickle and unsafe YAML loaders run code hidden in the data. Loading a file the program opens
+ * (usually its own cache) is low risk; loading bytes from elsewhere (pickle.loads) is not.
+ * yaml.load with SafeLoader, CSafeLoader, BaseLoader or FullLoader (safe since PyYAML 5.4) is fine.
+ */
+export function pythonDeserialize(text, next = '') {
+  // A call is often split over two lines: yaml.load(f,\n    Loader=yaml.SafeLoader)
+  const call = `${text} ${next}`;
+  if (/\byaml\.unsafe_load\(|\byaml\.load\([^)]*Loader\s*=\s*yaml\.(?:Unsafe)?Loader\b/.test(call)) {
+    return { severity: 'medium', message: 'This YAML loader can build any Python object, so a crafted file can run code. Use yaml.safe_load.' };
+  }
+  if (/\byaml\.load\(/.test(text) && !/(?:Safe|CSafe|Base|Full)Loader/.test(call)) {
+    return { severity: 'medium', message: 'yaml.load without a safe Loader can build any Python object from the file. Use yaml.safe_load.' };
+  }
+  if (/\bpickle\.loads\(/.test(text)) return { severity: 'medium', message: 'pickle.loads runs code hidden in the data it reads. Never use it on data from users or the network; use JSON.' };
+  if (/\bpickle\.load\(/.test(text)) return { severity: 'low', message: 'pickle.load runs code hidden in the file it reads. Fine for files your program wrote itself; never for uploaded or downloaded files.' };
+  return null;
+}
+
 function lineChecks(file, content, lang) {
   const out = [];
   const lines = content.split(/\r?\n/);
@@ -93,15 +144,18 @@ function lineChecks(file, content, lang) {
       } else if (!test && !swallowed && PY_BARE_EXCEPT.test(text)) {
         out.push(f('bare-except', 'reliability', 'low', file, line, 'A bare "except:" also catches Ctrl+C and system exits. Catch a specific exception.'));
       }
-      if (!test && /(?<![\w.])(?:eval|exec)\s*\(/.test(text) && !/^\s*#/.test(text)) {
+      // exec(compile(<syntax tree>)) runs code the program parsed itself, not a string.
+      const compiledTree = /(?:eval|exec)\s*\(\s*compile\s*\(\s*ast\./.test(text);
+      if (!test && !compiledTree && /(?<![\w.])(?:eval|exec)\s*\(/.test(text) && !/^\s*#/.test(text)) {
         out.push(
           PY_USER_INPUT.test(text)
             ? f('eval-call', 'security', 'critical', file, line, 'eval()/exec() runs user input as code: anyone can run any code.')
-            : f('eval-call', 'security', 'medium', file, line, 'eval()/exec() runs a string as code. If any part of it ever comes from a user, they can run anything.'),
+            : f('eval-call', 'security', 'medium', file, line, 'eval()/exec() runs a string as code. If any part of it ever comes from a user, they can run anything. To read data, use ast.literal_eval or json.'),
         );
       }
       if (/subprocess\.\w+\([^)]*shell\s*=\s*True/.test(text)) out.push(f('shell-injection', 'security', 'high', file, line, 'shell=True passes the command through a shell; any user input in it can run extra commands.'));
-      if (/\bpickle\.loads?\(|\byaml\.load\((?![^)]*Loader\s*=\s*yaml\.SafeLoader)/.test(text)) out.push(f('unsafe-deserialize', 'security', 'medium', file, line, 'Loading pickle or unsafe YAML from untrusted data can run arbitrary code.'));
+      const deserialize = pythonDeserialize(text, next);
+      if (deserialize) out.push(f('unsafe-deserialize', 'security', deserialize.severity, file, line, deserialize.message));
       if (!test && /^\s*print\(/.test(text)) debug++;
     }
     if (lang === 'JavaScript' || lang === 'TypeScript') {

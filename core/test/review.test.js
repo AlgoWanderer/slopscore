@@ -6,7 +6,7 @@ import { parseGitHubUrl, unpackTarball, LIMITS, FetchError } from '../review/fet
 import { reviewRepo, isPlaceholderSecret } from '../review/review.js';
 import { scoreFindings, duplicationPoints, sizeFactor, RULES, RULES_BY_CATEGORY, CATEGORIES } from '../review/rubric.js';
 import { checkHygiene } from '../review/hygiene.js';
-import { checkQuality } from '../review/quality.js';
+import { checkQuality, pythonDeserialize } from '../review/quality.js';
 import { findDuplication } from '../review/duplication.js';
 import { isNonProduction } from '../review/source.js';
 
@@ -231,5 +231,41 @@ describe('scoreFindings', () => {
     expect(sizeFactor(20000)).toBe(4);
     const rel = { ruleId: 'empty-catch', category: 'reliability', severity: 'medium', file: 'a.js', line: 1, message: '' };
     expect(scoreFindings([rel], { sourceLines: 20000 }).categories[1].penalty).toBe(0.5);
+  });
+});
+
+describe('false positives from a real Python + Electron repository', () => {
+  const security = (file, content, lang) => checkQuality(file, content, lang).filter((f) => f.category === 'security').map((f) => `${f.ruleId}:${f.severity}:${f.line}`);
+
+  it('accepts HTML made of fixed text, or with every changing part escaped', () => {
+    const js = [
+      "el.innerHTML = ['<button>', '<span>Send</span>', '</button>'].join('');",
+      "el.innerHTML = '<strong>AMADEUS</strong>' + '<span></span>';",
+      'el.innerHTML = "<b>Locked: " + escapeHtml(lock.name) + "</b>";',
+      'el.innerHTML = `<p>${DOMPurify.sanitize(body)}</p>`;',
+      'el.innerHTML = "<b>" + name + "</b>";',
+      'el.innerHTML = html;',
+    ].join('\n');
+    expect(security('ui.js', js, 'JavaScript')).toEqual(['unsafe-html:medium:5', 'unsafe-html:medium:6']);
+  });
+
+  it('knows which YAML loaders and pickle uses are risky', () => {
+    expect(pythonDeserialize('cfg = yaml.load(f, Loader=yaml.FullLoader)')).toBeNull();
+    expect(pythonDeserialize('cfg = yaml.load(f,', '    Loader=yaml.SafeLoader)')).toBeNull();
+    expect(pythonDeserialize('cfg = yaml.load(f)')?.severity).toBe('medium');
+    expect(pythonDeserialize('cfg = yaml.load(f, Loader=yaml.Loader)')?.severity).toBe('medium');
+    expect(pythonDeserialize('d = pickle.load(cache_file)')?.severity).toBe('low');
+    expect(pythonDeserialize('d = pickle.loads(request.data)')?.severity).toBe('medium');
+  });
+
+  it('does not treat exec(compile(<syntax tree>)) as running a string', () => {
+    const py = 'exec(compile(ast.Module(body=[fn], type_ignores=[]), "x", "exec"), scope)\nvalue = eval(value_str.strip())\n';
+    expect(security('tools/probe.py', py, 'Python')).toEqual(['eval-call:medium:2']);
+  });
+
+  it('ignores secret-named values that say they are fake', () => {
+    const report = reviewRepo(repo([{ path: 'scripts/smoke.cjs', content: "const secret = 'test-release-upgrade-credential';\nconst apiKey = 'Zq8xLm2Pw9Rt4Vb7';\n" }]));
+    const secrets = report.categories[0].findings.filter((f) => f.ruleId.startsWith('secret'));
+    expect(secrets.map((f) => f.line)).toEqual([2]);
   });
 });

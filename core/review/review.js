@@ -73,6 +73,8 @@ function classifySecret(finding, lineText) {
   const values = [...lineText.matchAll(QUOTED)].map((m) => m[2]);
   const best = values.sort((a, b) => entropy(b) - entropy(a))[0] ?? '';
   if (best.length < 12 || entropy(best) < 3.2) return null;
+  // 'test-release-credential', 'dummy-password-123': values that say they are not real.
+  if (/(?:^|[-_.\s])(?:test|fake|dummy|mock|sample|example|placeholder|changeme)(?:$|[-_.\s\d])/i.test(best)) return null;
   return { ...finding, ruleId: 'secret-possible', severity: 'medium', message: 'A secret-looking value is written directly in the code. If it is real, move it to an environment variable and rotate it.' };
 }
 import { checkHygiene } from './hygiene.js';
