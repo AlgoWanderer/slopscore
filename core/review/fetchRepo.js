@@ -62,6 +62,24 @@ function headers(token) {
   return h;
 }
 
+/**
+ * The commit a branch, tag or the default branch (ref null) points at right now, as a full SHA.
+ * One small request. Returns null when GitHub cannot say (rate limit, timeout, unknown ref).
+ */
+export async function latestCommit({ owner, repo, ref }, { token = process.env.GITHUB_TOKEN, fetchImpl = fetch } = {}) {
+  try {
+    const res = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(ref ?? 'HEAD')}`, {
+      headers: { ...headers(token), Accept: 'application/vnd.github.sha' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const sha = (await res.text()).trim();
+    return /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  } catch {
+    return null;
+  }
+}
+
 async function getRepoMeta({ owner, repo }, { token, fetchImpl, signal }) {
   const res = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}`, { headers: headers(token), signal });
   if (res.status === 404) throw new FetchError('not_found', 'Repository not found. It may be private or the link may be wrong.');

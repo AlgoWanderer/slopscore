@@ -35,10 +35,10 @@ const fakeRepo = {
   entries: [{ path: 'src/app.js', size: 28, binary: false, read: true }],
 };
 
-function setup({ scanLimit = 100, staticDir } = {}) {
+function setup({ scanLimit = 100, staticDir, latestCommit = async () => null } = {}) {
   const pushed = [];
   const queue = { push: (id) => pushed.push(id), size: 0 };
-  return { app: createApp({ queue, scanLimit, staticDir }), pushed };
+  return { app: createApp({ queue, scanLimit, staticDir, latestCommit }), pushed };
 }
 
 const score = (key, score, extra = {}) =>
@@ -67,6 +67,18 @@ describe('POST /api/scans', () => {
     expect(second.status).toBe(200);
     expect(second.body).toMatchObject({ id: first.body.id, cached: true });
     expect(pushed).toHaveLength(1);
+  });
+
+  it('rescans when new code was pushed since a recent result, and reuses it otherwise', async () => {
+    const done = await Scan.create({ owner: 'a', repo: 'b', ref: null, status: 'done', commit: 'abc1234', report: { score: 80, label: 'Some slop' } });
+    const same = setup({ latestCommit: async () => 'abc1234' + '0'.repeat(33) });
+    expect((await request(same.app).post('/api/scans').send({ url: 'a/b' })).body).toMatchObject({ id: done.id, cached: true });
+    const unknown = setup({ latestCommit: async () => null });
+    expect((await request(unknown.app).post('/api/scans').send({ url: 'a/b' })).body).toMatchObject({ id: done.id, cached: true });
+    const pushedSince = setup({ latestCommit: async () => 'f'.repeat(40) });
+    const res = await request(pushedSince.app).post('/api/scans').send({ url: 'a/b' });
+    expect(res.status).toBe(202);
+    expect(pushedSince.pushed).toEqual([res.body.id]);
   });
 
   it('rate limits each client', async () => {

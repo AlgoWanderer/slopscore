@@ -4,7 +4,7 @@ import rateLimit from 'express-rate-limit';
 import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { parseGitHubUrl, FetchError } from '@slopscore/core/review/fetchRepo';
+import { parseGitHubUrl, FetchError, latestCommit as latestCommitDefault } from '@slopscore/core/review/fetchRepo';
 import { Scan } from './models/Scan.js';
 import { repoRoutes, pageMeta } from './repoRoutes.js';
 import { readIndex, withMeta } from './og.js';
@@ -16,8 +16,11 @@ const IN_PROGRESS = ['queued', 'fetching', 'reviewing'];
 const hashIp = (ip) => createHash('sha256').update(String(ip)).digest('hex').slice(0, 16);
 const notFound = (res) => res.status(404).json({ error: { code: 'not_found', message: 'No scan with that id.' } });
 
-/** POST /api/scans: reuses a recent or running scan of the same repository, else queues one. */
-function startScan(queue) {
+/**
+ * POST /api/scans: reuses a running scan, or a recent one if the code has not changed since;
+ * otherwise queues a new scan.
+ */
+function startScan(queue, latestCommit) {
   return async (req, res) => {
     let target;
     try {
@@ -32,7 +35,9 @@ function startScan(queue) {
       ...key,
       $or: [{ status: { $in: IN_PROGRESS } }, { status: 'done', createdAt: { $gt: new Date(Date.now() - CACHE_MS) } }],
     }).sort({ createdAt: -1 });
-    if (recent) return res.status(200).json({ ...recent.toPublic(), cached: true });
+    // A recent result is only reused if nothing was pushed since. When GitHub cannot say, reuse it.
+    const changed = recent?.status === 'done' && recent.commit && (await latestCommit(key))?.startsWith(recent.commit) === false;
+    if (recent && !changed) return res.status(200).json({ ...recent.toPublic(), cached: true });
 
     if (queue.size >= MAX_QUEUE) return res.status(503).json({ error: { code: 'busy', message: 'Lots of scans are running right now. Try again in a minute.' } });
 
@@ -61,9 +66,10 @@ function serveApp(app, staticDir) {
 
 /**
  * Express 5 passes errors from async handlers to the error handler at the end.
- * @param {{queue:{push(id:string):void, size:number}, staticDir?:string, scanLimit?:number}} options
+ * @param {{queue:{push(id:string):void, size:number}, staticDir?:string, scanLimit?:number,
+ *   latestCommit?:(target:{owner,repo,ref})=>Promise<string|null>}} options
  */
-export function createApp({ queue, staticDir, scanLimit = 10 }) {
+export function createApp({ queue, staticDir, scanLimit = 10, latestCommit = latestCommitDefault }) {
   const app = express();
   app.set('trust proxy', 1);
   app.use(helmet());
@@ -80,7 +86,7 @@ export function createApp({ queue, staticDir, scanLimit = 10 }) {
   // RENDER_GIT_COMMIT is set by Render: it shows which commit is live.
   const version = process.env.RENDER_GIT_COMMIT?.slice(0, 7) ?? 'local';
   app.get('/api/health', (_req, res) => res.json({ ok: true, db: mongoose.connection.readyState === 1, queue: queue.size, version }));
-  app.post('/api/scans', scanLimiter, startScan(queue));
+  app.post('/api/scans', scanLimiter, startScan(queue, latestCommit));
   app.get('/api/scans/:id', getScan);
   app.use('/api', repoRoutes({ queue }));
   app.use('/api', (_req, res) => res.status(404).json({ error: { code: 'not_found', message: 'Unknown endpoint.' } }));
