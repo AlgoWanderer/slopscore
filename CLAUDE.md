@@ -20,6 +20,9 @@ with every lost point tied to a file and line.
   (SQL, NoSQL, shell, deserialize, code eval, XXE, open redirect), routes (login checks, cross-file
   mounts), idor. Tests in `core/test/security.test.js`.
 - `api/` Express 5 + Mongoose; each scan runs in a worker thread (`reviewWorker.js` -> `work.js`).
+  Scans expire after 24h (TTL); `RepoScore` (name/score/date, 90 days, default branch only) feeds
+  `repoRoutes.js`: /api/repos, /api/leaderboard, /api/badge (SVG, `badge.js`), /api/og (PNG, `og.js`).
+  Pages get Open Graph tags injected server-side (`pageMeta` + `withMeta`).
 - `app/` React 19 + Vite + Tailwind 4; the rubric page imports `core/review/rubric.js`.
 
 ## Commands

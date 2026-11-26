@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { parseGitHubUrl, FetchError } from '@slopscore/core/review/fetchRepo';
 import { Scan } from './models/Scan.js';
+import { repoRoutes, pageMeta } from './repoRoutes.js';
+import { readIndex, withMeta } from './og.js';
 
 const CACHE_MS = 60 * 60 * 1000; // a repo scanned in the last hour is not scanned again
 const MAX_QUEUE = 20;
@@ -61,28 +63,6 @@ export function createApp({ queue, staticDir, scanLimit = 10 }) {
     }
   });
 
-  app.get('/api/scans', async (req, res, next) => {
-    try {
-      const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 12, 1), 50);
-      const scans = await Scan.find({ status: 'done' }, { owner: 1, repo: 1, displayName: 1, resolvedRef: 1, 'report.score': 1, 'report.label': 1, createdAt: 1 })
-        .sort({ createdAt: -1 })
-        .limit(limit * 3);
-      // One row per repository: the newest scan wins.
-      const seen = new Set();
-      const rows = [];
-      for (const s of scans) {
-        const name = `${s.owner}/${s.repo}`;
-        if (seen.has(name)) continue;
-        seen.add(name);
-        rows.push({ id: s.id, repo: s.displayName ?? name, ref: s.resolvedRef, score: s.report?.score, label: s.report?.label, createdAt: s.createdAt });
-        if (rows.length === limit) break;
-      }
-      res.json({ scans: rows });
-    } catch (err) {
-      next(err);
-    }
-  });
-
   app.get('/api/scans/:id', async (req, res, next) => {
     try {
       if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: { code: 'not_found', message: 'No scan with that id.' } });
@@ -94,12 +74,23 @@ export function createApp({ queue, staticDir, scanLimit = 10 }) {
     }
   });
 
+  app.use('/api', repoRoutes({ queue }));
+
   app.use('/api', (_req, res) => res.status(404).json({ error: { code: 'not_found', message: 'Unknown endpoint.' } }));
 
   // In production the API also serves the built React app.
   if (staticDir && existsSync(staticDir)) {
     app.use(express.static(staticDir, { index: false, maxAge: '1h' }));
-    app.get('/{*splat}', (_req, res) => res.sendFile('index.html', { root: staticDir }));
+    // Every page is the same React app; the server only fills in the link-preview tags.
+    const index = readIndex(staticDir);
+    app.get('/{*splat}', async (req, res, next) => {
+      try {
+        const meta = await pageMeta(req.path, `${req.protocol}://${req.get('host')}`);
+        res.set('Cache-Control', 'no-cache').type('html').send(withMeta(index, meta));
+      } catch (err) {
+        next(err);
+      }
+    });
   }
 
   app.use((err, _req, res, _next) => {

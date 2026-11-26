@@ -41,6 +41,9 @@ const scanSchema = new mongoose.Schema(
 );
 
 scanSchema.index({ owner: 1, repo: 1, ref: 1, createdAt: -1 });
+// Full reports are kept for a day; MongoDB deletes them after that on its own.
+export const SCAN_TTL_HOURS = 24;
+scanSchema.index({ createdAt: 1 }, { expireAfterSeconds: SCAN_TTL_HOURS * 60 * 60 });
 
 /** What the API returns: no internal fields. */
 scanSchema.methods.toPublic = function toPublic() {
@@ -48,6 +51,7 @@ scanSchema.methods.toPublic = function toPublic() {
     id: this.id,
     repo: this.displayName ?? `${this.owner}/${this.repo}`,
     ref: this.resolvedRef ?? this.ref ?? null,
+    defaultBranch: !this.ref, // only default-branch scans count for badges and rankings
     commit: this.commit ?? null,
     status: this.status,
     error: this.status === 'failed' ? this.error : null,

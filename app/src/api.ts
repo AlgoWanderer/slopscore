@@ -48,6 +48,7 @@ export interface Scan {
   id: string;
   repo: string;
   ref: string | null;
+  defaultBranch?: boolean;
   commit: string | null;
   status: Status;
   error: { code: string; message: string } | null;
@@ -57,13 +58,28 @@ export interface Scan {
   cached?: boolean;
 }
 
-export interface RecentScan {
-  id: string;
+/** The latest default-branch score of a repository (kept 90 days; the full report only a day). */
+export interface RepoSummary {
   repo: string;
-  ref: string | null;
   score: number;
   label: string;
-  createdAt: string;
+  commit: string | null;
+  small: boolean;
+  scanId: string | null;
+  scannedAt: string;
+}
+
+export interface BoardRow {
+  repo: string;
+  score: number;
+  label: string;
+  scannedAt: string;
+}
+
+export interface Leaderboard {
+  cleanest: BoardRow[];
+  sloppiest: BoardRow[];
+  recent: BoardRow[];
 }
 
 export class ApiError extends Error {
@@ -89,7 +105,12 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const startScan = (url: string) => call<Scan>('/api/scans', { method: 'POST', body: JSON.stringify({ url }) });
 export const getScan = (id: string) => call<Scan>(`/api/scans/${encodeURIComponent(id)}`);
-export const recentScans = () => call<{ scans: RecentScan[] }>('/api/scans?limit=12').then((r) => r.scans);
+export const getRepo = (repo: string) => call<RepoSummary>(`/api/repos/${repo.split('/').map(encodeURIComponent).join('/')}`);
+export const getLeaderboard = () => call<Leaderboard>('/api/leaderboard');
+
+/** The stable page for a repository's score (report links expire after a day). */
+export const repoPath = (repo: string) => `/r/${repo}`;
+export const badgeUrl = (repo: string) => `${window.location.origin}/api/badge/${repo}.svg`;
 
 /** Link to the exact line on GitHub, pinned to the commit that was reviewed. */
 export function githubLine(scan: Pick<Scan, 'repo' | 'commit' | 'ref'>, file: string, line: number) {

@@ -2,6 +2,7 @@
 import { Worker } from 'node:worker_threads';
 import { FetchError } from '@slopscore/core/review/fetchRepo';
 import { Scan } from './models/Scan.js';
+import { recordRepoScore } from './models/RepoScore.js';
 
 export { compactReport } from './work.js';
 
@@ -68,6 +69,9 @@ export async function runScan(scanId, { work = workInThread } = {}) {
   }
   scan.durationMs = Date.now() - started;
   await scan.save();
+  // Only default-branch scans count for badges and rankings, so a cleaner side branch
+  // cannot stand in for the real code.
+  if (scan.status === 'done' && !scan.ref) await recordRepoScore(scan).catch((err) => console.error('saving repo score failed:', err));
 }
 
 /** One scan at a time keeps memory bounded; queued scans wait their turn. */

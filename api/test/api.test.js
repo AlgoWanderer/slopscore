@@ -9,6 +9,10 @@ import { makeWork } from '../src/work.js';
 
 const noAudit = async () => ({ findings: [], checked: 0, limited: null });
 import { Scan } from '../src/models/Scan.js';
+import { RepoScore } from '../src/models/RepoScore.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 let mem;
 beforeAll(async () => {
@@ -19,7 +23,7 @@ afterAll(async () => {
   await mongoose.disconnect();
   await mem.stop();
 });
-beforeEach(() => Scan.deleteMany({}));
+beforeEach(() => Promise.all([Scan.deleteMany({}), RepoScore.deleteMany({})]));
 
 const fakeRepo = {
   owner: 'a',
@@ -31,11 +35,14 @@ const fakeRepo = {
   entries: [{ path: 'src/app.js', size: 28, binary: false, read: true }],
 };
 
-function setup({ scanLimit = 100 } = {}) {
+function setup({ scanLimit = 100, staticDir } = {}) {
   const pushed = [];
   const queue = { push: (id) => pushed.push(id), size: 0 };
-  return { app: createApp({ queue, scanLimit }), pushed };
+  return { app: createApp({ queue, scanLimit, staticDir }), pushed };
 }
+
+const score = (key, score, extra = {}) =>
+  RepoScore.create({ key: key.toLowerCase(), name: key, score, label: score >= 90 ? 'Clean' : 'Sloppy', scannedAt: new Date(), ...extra });
 
 describe('POST /api/scans', () => {
   it('queues a scan for a valid link', async () => {
@@ -115,13 +122,94 @@ describe('reading scans', () => {
     expect((await request(app).get(`/api/scans/${new mongoose.Types.ObjectId()}`)).status).toBe(404);
   });
 
-  it('lists recent finished scans, newest per repository', async () => {
-    for (const score of [40, 80]) await Scan.create({ owner: 'a', repo: 'b', status: 'done', report: { score, label: 'x' } });
-    await Scan.create({ owner: 'c', repo: 'd', status: 'queued' });
+});
+
+describe('repository scores', () => {
+  const work = makeWork({ fetch: async () => fakeRepo, audit: noAudit });
+
+  it('records default-branch scans only, so a side branch cannot stand in for the badge', async () => {
+    const main = await Scan.create({ owner: 'a', repo: 'b', displayName: 'A/b' });
+    await runScan(main.id, { work });
+    const side = await Scan.create({ owner: 'c', repo: 'd', ref: 'clean-branch' });
+    await runScan(side.id, { work });
+    const entries = await RepoScore.find();
+    expect(entries.map((e) => [e.key, e.name, e.scanId])).toEqual([['a/b', 'A/b', main.id]]);
+    expect(entries[0].small).toBe(true); // one line of code
+  });
+
+  it('returns a summary, and no report link once the full report has expired', async () => {
     const { app } = setup();
-    const res = await request(app).get('/api/scans');
-    expect(res.body.scans).toHaveLength(1);
-    expect(res.body.scans[0]).toMatchObject({ repo: 'a/b', score: 80 });
+    await score('Owner/Repo', 92, { scanId: new mongoose.Types.ObjectId().toString() });
+    const res = await request(app).get('/api/repos/owner/repo');
+    expect(res.body).toMatchObject({ repo: 'Owner/Repo', score: 92, label: 'Clean', scanId: null });
+    expect((await request(app).get('/api/repos/owner/other')).status).toBe(404);
+  });
+
+  it('ranks only big-enough repositories, and only clean ones as fame and sloppy ones as slop', async () => {
+    await score('x/clean', 98);
+    await score('x/fine', 91);
+    await score('x/middling', 80);
+    await score('x/messy', 30);
+    await score('x/tiny', 100, { small: true });
+    const { app } = setup();
+    const res = await request(app).get('/api/leaderboard');
+    expect(res.body.cleanest.map((r) => r.repo)).toEqual(['x/clean', 'x/fine']);
+    expect(res.body.sloppiest.map((r) => r.repo)).toEqual(['x/messy']);
+    expect(res.body.recent.map((r) => r.repo)).toContain('x/tiny');
+  });
+});
+
+describe('badges and previews', () => {
+  it('serves an SVG badge any site can embed, with the score or "not scored"', async () => {
+    await score('Owner/Repo', 92);
+    const { app } = setup();
+    const svg = (path) => request(app).get(path).buffer(true).parse((r, done) => {
+      let body = '';
+      r.on('data', (c) => (body += c));
+      r.on('end', () => done(null, body));
+    });
+    const res = await svg('/api/badge/owner/repo.svg');
+    expect(res.headers['content-type']).toMatch(/image\/svg\+xml/);
+    expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
+    expect(res.body).toContain('92 clean');
+    expect((await svg('/api/badge/owner/unknown.svg')).body).toContain('not scored');
+    expect((await request(app).get('/api/badge/bad%20name/x.svg')).status).toBe(404);
+  });
+
+  it('rescans a stale badge in the background, but never a repository nobody scored', async () => {
+    await score('old/repo', 80, { scannedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) });
+    const { app, pushed } = setup();
+    await request(app).get('/api/badge/old/repo.svg');
+    await request(app).get('/api/badge/never/scored.svg');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(pushed).toHaveLength(1);
+    expect(await Scan.findById(pushed[0])).toMatchObject({ owner: 'old', repo: 'repo', ref: null });
+  });
+
+  it('renders the preview card as a PNG', async () => {
+    await score('Owner/Repo', 41);
+    const { app } = setup();
+    const res = await request(app).get('/api/og/owner/repo.png').buffer(true);
+    expect(res.headers['content-type']).toBe('image/png');
+    expect(res.body.subarray(1, 4).toString()).toBe('PNG');
+  });
+
+  it('fills in link-preview tags on report pages', async () => {
+    await score('Owner/Repo', 92);
+    const staticDir = mkdtempSync(join(tmpdir(), 'slopscore-'));
+    writeFileSync(join(staticDir, 'index.html'), '<html><head><title>x</title><meta name="description" content="y" /></head><body></body></html>');
+    const { app } = setup({ staticDir });
+    const page = await request(app).get('/r/owner/repo');
+    expect(page.text).toContain('<title>Owner/Repo scored 92/100 on SlopScore</title>');
+    expect(page.text).toMatch(/og:image" content="http:\/\/127\.0\.0\.1:\d+\/api\/og\/owner\/repo\.png/);
+    const home = await request(app).get('/');
+    expect(home.text).toContain('/api/og/default.png');
+  });
+
+  it('expires full reports after a day and repository scores after 90 days', () => {
+    const ttl = (model) => model.schema.indexes().find(([, o]) => o.expireAfterSeconds)?.[1].expireAfterSeconds;
+    expect(ttl(Scan)).toBe(24 * 60 * 60);
+    expect(ttl(RepoScore)).toBe(90 * 24 * 60 * 60);
   });
 });
 

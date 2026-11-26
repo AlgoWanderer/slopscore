@@ -1,10 +1,27 @@
 # SlopScore
 
+[![SlopScore](https://slopscore.onrender.com/api/badge/AlgoWanderer/slopscore.svg)](https://slopscore.onrender.com/r/AlgoWanderer/slopscore)
+[![CI](https://github.com/AlgoWanderer/slopscore/actions/workflows/ci.yml/badge.svg)](https://github.com/AlgoWanderer/slopscore/actions/workflows/ci.yml)
+
 **Paste a public GitHub repo, get a 1–100 score of how sloppy its code is. Every point it takes away links to the exact file and line.**
 
 **Live:** https://slopscore.onrender.com (free hosting: the first visit after a quiet spell takes about a minute to wake up)
 
+![Scoring a repository on SlopScore](docs/screenshots/demo.gif)
+
 SlopScore reads code like a reviewer would. It never installs, builds or runs anything from the repository. It doesn't try to guess whether an AI wrote the code; it looks for concrete problems: leaked keys, injection holes, routes anyone can call, errors swallowed in silence, copy-paste, giant files and messy repository habits.
+
+## Features
+
+- **A report you can check:** every lost point names the rule, the file and the line, and links straight to that line on GitHub at the exact commit that was reviewed.
+- **README badges:** add your repository's score to its README. A badge only ever shows a finished scan of the default branch, so a cleaner side branch can't stand in for the real code, and it rescans the repository on its own once the score is a week old.
+- **Leaderboard:** a hall of fame (90 and up) and a hall of slop (under 70). Repositories under 300 lines are left out, because their scores say little.
+- **Link previews:** share a report on LinkedIn, Discord, WhatsApp or X and it shows a card with the score.
+- **Keeps almost nothing:** full reports are deleted after 24 hours. After that only the repository's name, score and date remain, for 90 days after its last scan. No code is ever stored.
+
+| Report | Leaderboard |
+|---|---|
+| ![A SlopScore report](docs/screenshots/report.png) | ![The SlopScore leaderboard](docs/screenshots/leaderboard.png) |
 
 ## How the score works
 
@@ -49,12 +66,13 @@ Rule changes are checked against real repositories before they ship:
    - **Quality**: empty catches, long functions, deep nesting and leftover debug prints for JS/TS; idioms like bare `except:` and `shell=True` for Python.
    - **Duplication**: hashes 8-line windows to find copy-pasted blocks.
    - **Dependencies**: production packages are checked against OSV.dev.
-3. **Score.** The rubric turns findings into a score, and the report links each lost point to its file and line. Results are cached for an hour.
+3. **Score.** The rubric turns findings into a score, and the report links each lost point to its file and line. Results are cached for an hour. MongoDB deletes full reports after 24 hours on its own (a TTL index); a small per-repository record (name, score, date) feeds badges and the leaderboard.
+4. **Share.** Badges are SVGs, and link-preview cards are drawn as SVG and rendered to PNG on the server with resvg.
 
 ## Tech stack
 
 - **Reviewer:** Node.js 24, Acorn and Babel parsers, tar-stream, OSV.dev API
-- **API:** Express 5, MongoDB with Mongoose, worker threads, helmet, rate limiting
+- **API:** Express 5, MongoDB with Mongoose (TTL indexes), worker threads, helmet, rate limiting, resvg for preview images
 - **Front end:** React 19, TypeScript, Vite, Tailwind CSS 4, React Router
 - **Tests:** Vitest
 - **Hosting:** Render (web service) and MongoDB Atlas
@@ -97,7 +115,7 @@ The blueprint keeps each scan inside the free plan's 512 MB of memory (`WORKER_M
 |---|---|
 | `core/review/` | the reviewer: GitHub download, file classification, quality and duplication checks, OSV audit, rubric, CLI |
 | `core/review/security/` | the security review: request tracking, secrets, injection, routes and login checks, IDOR |
-| `api/` | Express + MongoDB API: scan queue, worker threads, caching, rate limits |
+| `api/` | Express + MongoDB API: scan queue, worker threads, caching, rate limits, badges, leaderboard, link previews |
 | `app/` | React + TypeScript front end |
 
 ## Author

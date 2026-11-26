@@ -1,21 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import ScanForm from '../components/ScanForm';
-import { ScoreBadge } from '../components/score';
-import { recentScans, type RecentScan } from '../api';
-
-const ago = (iso: string) => {
-  const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} min ago`;
-  const hours = Math.round(mins / 60);
-  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
-};
+import RepoList from '../components/RepoList';
+import { getLeaderboard, type BoardRow } from '../api';
 
 export default function Home() {
-  const [recent, setRecent] = useState<RecentScan[] | null>(null);
+  const [recent, setRecent] = useState<BoardRow[] | null>(null);
   useEffect(() => {
-    recentScans().then(setRecent, () => setRecent([]));
+    getLeaderboard().then(
+      (b) => setRecent(b.recent),
+      () => setRecent([]),
+    );
   }, []);
 
   return (
@@ -30,27 +25,13 @@ export default function Home() {
       </section>
 
       <section>
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-stone-500">Recently scored</h2>
-        {recent === null ? (
-          <p className="text-sm text-stone-500">Loading…</p>
-        ) : recent.length === 0 ? (
-          <p className="text-sm text-stone-500">Nothing yet. Be the first.</p>
-        ) : (
-          <ul className="divide-y divide-stone-200 rounded-md border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
-            {recent.map((s) => (
-              <li key={s.id}>
-                <Link to={`/scan/${s.id}`} className="flex items-center gap-4 px-4 py-3 hover:bg-stone-50 dark:hover:bg-stone-800">
-                  <span className="w-10 text-right">
-                    <ScoreBadge score={s.score} />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-sm">{s.repo}</span>
-                  <span className="hidden text-sm text-stone-500 sm:inline">{s.label}</span>
-                  <span className="text-xs text-stone-400">{ago(s.createdAt)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-stone-500">Recently scored</h2>
+          <Link to="/leaderboard" className="text-sm text-stone-600 underline decoration-stone-300 underline-offset-2 hover:decoration-stone-700 dark:text-stone-400">
+            Leaderboard
+          </Link>
+        </div>
+        <RepoList rows={recent} empty="Nothing yet. Be the first." />
       </section>
     </div>
   );
