@@ -1,0 +1,27 @@
+{
+  "name": "slopscore",
+  "version": "1.0.0",
+  "description": "Paste a public GitHub repo and get a 1-100 score of how sloppy its code is.",
+  "author": "Arnav M",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "core",
+    "api",
+    "app"
+  ],
+  "scripts": {
+    "test": "npm test -w core && npm test -w api",
+    "dev:api": "npm run dev -w api",
+    "dev:app": "npm run dev -w app",
+    "build": "npm run build -w app",
+    "start": "npm start -w api"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.1"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

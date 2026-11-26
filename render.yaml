@@ -1,0 +1,27 @@
+# Render blueprint: New > Blueprint > pick this repository.
+# Render asks for MONGODB_URI (required) and GITHUB_TOKEN (optional) when you create it.
+services:
+  - type: web
+    name: slopscore
+    runtime: node
+    plan: free
+    region: singapore
+    # NODE_ENV=production would skip devDependencies, but the build needs Vite and TypeScript.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      # The free plan has 512 MB of RAM: keep each scan's worker and download well inside it.
+      - key: WORKER_MEMORY_MB
+        value: "300"
+      - key: MAX_TEXT_MB
+        value: "25"

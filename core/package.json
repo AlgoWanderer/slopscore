@@ -1,0 +1,21 @@
+{
+  "name": "@slopscore/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./review/*": "./review/*.js"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.29.15",
+    "acorn": "^8.19.0",
+    "tar-stream": "^3.3.0"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.1"
+  },
+  "description": "The SlopScore reviewer: downloads a public repository in memory and scores how sloppy its code is."
+}

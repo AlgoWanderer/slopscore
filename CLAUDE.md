@@ -1,0 +1,32 @@
+# SlopScore
+
+Solo project by Arnav M. Paste a public GitHub repo link and get a 1-100 score of how sloppy the code is,
+with every lost point tied to a file and line.
+
+## Rules
+- REVIEW, never RUN: repository code is downloaded as a tarball, unpacked in memory and only read.
+  Never execute, install, import or build anything from a scanned repo.
+- Score honestly: judge measurable problems, never claim to detect AI-written code. No LLM in the score.
+- Every penalty must be explainable (rule, file, line, points). Calibrate rule changes against real repos
+  (NestJS ~97, Express ~99, ky ~98, Flask ~92, NodeGoat ~50, DVNA 39) before committing.
+- Files under ~300 lines. No secrets in the repo. Commits are authored by Arnav only, no co-author lines.
+- After `npm i -w <workspace>`, check that workspace's package.json actually lists the new dependency.
+
+## Layout
+- `core/review/` the reviewer: fetchRepo (GitHub tarball, limits), ast (parse/walk), source (file
+  classes, parsing), hygiene, quality, duplication, osv (dependency vulnerabilities), rubric (points,
+  caps, gates, labels), review (orchestrates), cli.
+- `core/review/security/` JS/TS security review: requests (request-data tracking), secrets, injection
+  (SQL, NoSQL, shell, deserialize, code eval, XXE, open redirect), routes (login checks, cross-file
+  mounts), idor. Tests in `core/test/security.test.js`.
+- `api/` Express 5 + Mongoose; each scan runs in a worker thread (`reviewWorker.js` -> `work.js`).
+- `app/` React 19 + Vite + Tailwind 4; the rubric page imports `core/review/rubric.js`.
+
+## Commands
+- `npm test` (core + api), `npm run build`, `npm start` (API + built app on :3002)
+- `npm run dev:api` + `npm run dev:app` (Vite on :5174, proxies /api)
+- `node core/review/cli.js <github-url> [--json]` (set GITHUB_TOKEN for higher rate limits)
+
+## Stack
+Node 24, ESM, Express, MongoDB/Mongoose, React + Vite + TS + Tailwind, vitest. Windows + Git Bash.
+Design: content-first, no purple gradients or glassy "crypto" look.
