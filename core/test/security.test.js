@@ -96,12 +96,17 @@ describe('injection', () => {
 });
 
 describe('routes without a login check', () => {
-  it('flags data-changing routes as high and reads as low', () => {
-    const code = lines("app.post('/api/orders', createOrder);", "app.get('/api/orders', listOrders);");
+  it('flags data-changing routes as high and, in an app with logins, reads as low', () => {
+    const code = lines("app.post('/api/orders', createOrder);", "app.get('/api/orders', listOrders);", "app.get('/api/me', requireAuth, me);");
     expect(scan(code).map((f) => [f.line, f.severity, f.message.split(' ').slice(0, 2).join(' ')])).toEqual([
       [1, 'high', 'POST /api/orders'],
       [2, 'low', 'GET /api/orders'],
     ]);
+  });
+
+  it('treats reads as public in an app with no logins at all, but still flags writes', () => {
+    const code = lines("app.get('/api/leaderboard', board);", "app.get('/{*splat}', page);", "app.post('/api/scans', startScan);");
+    expect(rules(code)).toEqual(['route-no-auth:3']);
   });
 
   it('accepts route middleware, an earlier router.use, inline checks and same-file guard functions', () => {

@@ -4,7 +4,7 @@ import { parseSource } from '../source.js';
 import { requestVariables } from './requests.js';
 import { findSecrets, findKeysInText } from './secrets.js';
 import { findInjections } from './injection.js';
-import { findRoutes, routeFindings } from './routes.js';
+import { findRoutes, routeFindings, MUTATING } from './routes.js';
 import { findIdor } from './idor.js';
 
 const JS_LIKE = /\.(?:c|m)?[jt]sx?$/i;
@@ -33,9 +33,13 @@ export function findSecurityIssues(sources) {
     for (const f of guardedModules) guardedFiles.add(f);
   }
 
+  // An app with logins somewhere makes an unguarded read suspicious; an app with no user accounts
+  // at all is public by design, so only its data-changing routes are reported.
+  const hasLogins = guardedFiles.size > 0 || routeFiles.some((f) => f.routes.some((r) => r.guarded));
   // Routers mounted behind a login check in another file are guarded too.
   for (const { path, lines, routes } of routeFiles) {
-    if (!guardedFiles.has(path)) findings.push(...routeFindings(path, lines, routes));
+    if (guardedFiles.has(path)) continue;
+    findings.push(...routeFindings(path, lines, hasLogins ? routes : routes.filter((r) => MUTATING.has(r.verb))));
   }
   return findings;
 }

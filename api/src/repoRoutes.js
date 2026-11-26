@@ -26,17 +26,12 @@ function repoKey(owner, repo) {
 const row = (e) => ({ repo: e.name, score: e.score, label: e.label, scannedAt: e.scannedAt });
 
 /**
- * @param {{queue:{push(id:string):void, size:number}}} options
+ * Badges keep themselves current: viewing a badge whose score is over a week old rescans the
+ * default branch in the background. Only repositories that were already scored qualify.
  */
-export function repoRoutes({ queue }) {
-  const router = Router();
+function staleRefresher(queue) {
   const refreshing = new Set();
-
-  /**
-   * Badges keep themselves current: viewing a badge whose score is over a week old rescans the
-   * default branch in the background. Only repositories that were already scored qualify.
-   */
-  async function refreshIfStale(entry) {
+  return async (entry) => {
     if (Date.now() - entry.scannedAt.getTime() < REFRESH_AFTER_MS || refreshing.has(entry.key) || queue.size >= 3) return;
     refreshing.add(entry.key);
     try {
@@ -49,73 +44,66 @@ export function repoRoutes({ queue }) {
     } finally {
       refreshing.delete(entry.key);
     }
-  }
+  };
+}
 
-  router.get('/repos/:owner/:repo', async (req, res, next) => {
-    try {
-      const key = repoKey(req.params.owner, req.params.repo);
-      const entry = key && (await RepoScore.findOne({ key }));
-      if (!entry) return res.status(404).json({ error: { code: 'not_scored', message: 'This repository has not been scored yet.' } });
-      // The full report is deleted after a day; say so instead of linking to nothing.
-      const scanAlive = entry.scanId && mongoose.isValidObjectId(entry.scanId) && (await Scan.exists({ _id: entry.scanId }));
-      res.json({ ...entry.toPublic(), scanId: scanAlive ? entry.scanId : null });
-    } catch (err) {
-      next(err);
-    }
+const findEntry = (params) => {
+  const key = repoKey(params.owner, params.repo);
+  return key ? RepoScore.findOne({ key }) : null;
+};
+
+async function repoSummary(req, res) {
+  const entry = await findEntry(req.params);
+  if (!entry) return res.status(404).json({ error: { code: 'not_scored', message: 'This repository has not been scored yet.' } });
+  // The full report is deleted after a day; say so instead of linking to nothing.
+  const scanAlive = entry.scanId && mongoose.isValidObjectId(entry.scanId) && (await Scan.exists({ _id: entry.scanId }));
+  res.json({ ...entry.toPublic(), scanId: scanAlive ? entry.scanId : null });
+}
+
+async function leaderboard(_req, res) {
+  const [cleanest, sloppiest, recent] = await Promise.all([
+    RepoScore.find({ small: false, score: { $gte: FAME_MIN } }).sort({ score: -1, sourceLines: -1 }).limit(LEADERBOARD_SIZE),
+    RepoScore.find({ small: false, score: { $lt: SLOP_BELOW } }).sort({ score: 1, sourceLines: -1 }).limit(LEADERBOARD_SIZE),
+    RepoScore.find().sort({ scannedAt: -1 }).limit(LEADERBOARD_SIZE),
+  ]);
+  res.json({ cleanest: cleanest.map(row), sloppiest: sloppiest.map(row), recent: recent.map(row) });
+}
+
+// Images are embedded by other sites (GitHub READMEs, chat apps), so they allow cross-origin use.
+const IMAGE_HEADERS = { 'Cache-Control': 'public, max-age=3600', 'Cross-Origin-Resource-Policy': 'cross-origin' };
+
+const sendCard = (res, entry) => res.set({ ...IMAGE_HEADERS, 'Content-Type': 'image/png' }).send(cardPng(entry));
+
+async function scanCard(req, res) {
+  const id = String(req.params.id).replace(/\.png$/i, '');
+  const scan = mongoose.isValidObjectId(id) ? await Scan.findById(id) : null;
+  sendCard(res, scan?.status === 'done' ? { name: scan.displayName ?? `${scan.owner}/${scan.repo}`, score: scan.report.score, label: scan.report.label } : null);
+}
+
+async function repoCard(req, res) {
+  const entry = await findEntry(req.params);
+  sendCard(res, entry ? { name: entry.name, score: entry.score, label: entry.label } : null);
+}
+
+/**
+ * The routes, mounted under /api. Express 5 passes errors from async handlers to the error handler.
+ * @param {{queue:{push(id:string):void, size:number}}} options
+ */
+export function repoRoutes({ queue }) {
+  const refreshIfStale = staleRefresher(queue);
+  const router = Router();
+  router.get('/repos/:owner/:repo', repoSummary);
+  router.get('/leaderboard', leaderboard);
+  router.get('/badge/:owner/:repo', async (req, res) => {
+    const key = repoKey(req.params.owner, req.params.repo);
+    if (!key) return res.status(404).type('text/plain').send('Not a GitHub repository name.');
+    const entry = await RepoScore.findOne({ key });
+    if (entry) refreshIfStale(entry).catch((err) => console.error('badge refresh failed:', err));
+    res.set({ ...IMAGE_HEADERS, 'Content-Type': 'image/svg+xml; charset=utf-8' }).send(badgeSvg(entry, entry?.name ?? key));
   });
-
-  router.get('/leaderboard', async (_req, res, next) => {
-    try {
-      const [cleanest, sloppiest, recent] = await Promise.all([
-        RepoScore.find({ small: false, score: { $gte: FAME_MIN } }).sort({ score: -1, sourceLines: -1 }).limit(LEADERBOARD_SIZE),
-        RepoScore.find({ small: false, score: { $lt: SLOP_BELOW } }).sort({ score: 1, sourceLines: -1 }).limit(LEADERBOARD_SIZE),
-        RepoScore.find().sort({ scannedAt: -1 }).limit(LEADERBOARD_SIZE),
-      ]);
-      res.json({ cleanest: cleanest.map(row), sloppiest: sloppiest.map(row), recent: recent.map(row) });
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.get('/badge/:owner/:repo', async (req, res, next) => {
-    try {
-      const key = repoKey(req.params.owner, req.params.repo);
-      if (!key) return res.status(404).type('text/plain').send('Not a GitHub repository name.');
-      const entry = await RepoScore.findOne({ key });
-      if (entry) refreshIfStale(entry).catch((err) => console.error('badge refresh failed:', err));
-      res
-        .set({ 'Content-Type': 'image/svg+xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'Cross-Origin-Resource-Policy': 'cross-origin' })
-        .send(badgeSvg(entry, entry?.name ?? key));
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  const sendCard = (res, entry) =>
-    res.set({ 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600', 'Cross-Origin-Resource-Policy': 'cross-origin' }).send(cardPng(entry));
-
   router.get('/og/default.png', (_req, res) => sendCard(res, null));
-
-  router.get('/og/scan/:id', async (req, res, next) => {
-    try {
-      const id = String(req.params.id).replace(/\.png$/i, '');
-      const scan = mongoose.isValidObjectId(id) ? await Scan.findById(id) : null;
-      sendCard(res, scan?.status === 'done' ? { name: scan.displayName ?? `${scan.owner}/${scan.repo}`, score: scan.report.score, label: scan.report.label } : null);
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  router.get('/og/:owner/:repo', async (req, res, next) => {
-    try {
-      const key = repoKey(req.params.owner, req.params.repo);
-      const entry = key && (await RepoScore.findOne({ key }));
-      sendCard(res, entry ? { name: entry.name, score: entry.score, label: entry.label } : null);
-    } catch (err) {
-      next(err);
-    }
-  });
-
+  router.get('/og/scan/:id', scanCard);
+  router.get('/og/:owner/:repo', repoCard);
   return router;
 }
 

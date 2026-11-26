@@ -106,6 +106,16 @@ describe('secrets', () => {
   });
 });
 
+describe('command-line tools', () => {
+  it('does not count console output in a CLI as debug leftovers', () => {
+    const prints = Array.from({ length: 6 }, (_, i) => `console.log('line ${i}');`).join('\n');
+    const rules = (file, content) => checkQuality(file, content, 'JavaScript').map((f) => f.ruleId);
+    expect(rules('src/server.js', prints)).toContain('debug-leftovers');
+    expect(rules('src/cli.js', prints)).not.toContain('debug-leftovers');
+    expect(rules('bin/tool', `#!/usr/bin/env node\n${prints}`)).not.toContain('debug-leftovers');
+  });
+});
+
 describe('hygiene', () => {
   const entries = (paths) => paths.map((path) => ({ path, size: 10, binary: false }));
 

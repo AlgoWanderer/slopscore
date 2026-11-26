@@ -117,7 +117,9 @@ function lineChecks(file, content, lang) {
     out.push(f(huge ? 'huge-file' : 'long-file', 'maintainability', huge ? 'medium' : 'low', file, 1, `${lines.length} lines in one file. Files this long usually mix several jobs; split them by responsibility.`));
   }
   if (todos >= 5) out.push(f('todo-pile', 'maintainability', 'low', file, 1, `${todos} TODO/FIXME/HACK notes in one file: unfinished work that was shipped anyway.`));
-  if (debug >= 5) out.push(f('debug-leftovers', 'maintainability', 'low', file, 1, `${debug} leftover debug prints (console.log / print). Use a logger or remove them.`));
+  // A command-line tool prints on purpose: console output is its interface.
+  const cli = /(?:^|\/)(?:cli\.[cm]?[jt]s|bin\/[^/]+)$/i.test(file) || content.startsWith('#!');
+  if (debug >= 5 && !cli) out.push(f('debug-leftovers', 'maintainability', 'low', file, 1, `${debug} leftover debug prints (console.log / print). Use a logger or remove them.`));
   if (tsSuppress >= 3) out.push(f('ts-suppressed', 'maintainability', 'low', file, 1, `${tsSuppress} @ts-ignore/@ts-nocheck comments: type errors are being silenced instead of fixed.`));
   if (!test && anyCount >= 10) out.push(f('any-overuse', 'maintainability', 'low', file, 1, `"any" used ${anyCount} times, which switches off TypeScript's checks for those values.`));
   return out;

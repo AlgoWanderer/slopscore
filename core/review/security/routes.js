@@ -16,8 +16,8 @@ const INLINE_AUTH = /\breq\.(?:user\b|isAuthenticated|session\.\w*user)|res\.loc
 // Paths that are public on purpose.
 const PUBLIC_PATH = /(?:^|\/)(?:log-?in|log-?out|sign-?in|sign-?up|sign-?out|register|forgot\w*|reset\w*|password|verify\w*|confirm\w*|activate|callback|oauth\w*|auth|health\w*|status|ping|webhooks?|public|static|assets|favicon\S*|robots\.txt|sitemap\S*|docs?|swagger\S*|metrics|csrf\S*|captcha|contact|subscribe|newsletter|session|token)(?:$|[/.?:-])/i;
 
-// Catch-all routes ('*', '/*', '*splat') are 404 or framework fallbacks, not features.
-export const isPublicPath = (path, verb) => PUBLIC_PATH.test(path) || /^\/?\*/.test(path) || (verb === 'get' && path === '/');
+// Catch-all routes ('*', '/*', '*splat', Express 5's '/{*splat}') are 404 or framework fallbacks, not features.
+export const isPublicPath = (path, verb) => PUBLIC_PATH.test(path) || /^\/?\{?\*/.test(path) || (verb === 'get' && path === '/');
 
 /** Functions declared in the file that act as a login check (`function mustLogin(req, res, next) {...}`). */
 function authFunctions(ast, code) {
