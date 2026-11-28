@@ -45,6 +45,14 @@ export default function Rubric() {
             . "Serious" means critical, or high-severity injection, code execution or a confirmed secret.
           </li>
           <li>Repositories with under 300 lines of code get a low-confidence warning.</li>
+          <li>
+            Login checks are judged by what their code does, not by their names: middleware or a decorator in the repository counts only if it really checks
+            the user. Only code from installed packages, which SlopScore cannot read, is judged by name.
+          </li>
+          <li>
+            Security checks go deepest for JavaScript and TypeScript. Python gets the SQL, shell and route checks, Go the SQL and shell checks, and other
+            languages only the leaked-secret check. A report says so when much of its code only got that check.
+          </li>
         </ul>
       </section>
 

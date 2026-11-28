@@ -88,11 +88,12 @@ export function ReportView({ id }: { id: string }) {
         </div>
       </section>
 
-      {(r.gate || r.lowConfidence || r.truncated) && (
+      {(r.gate || r.lowConfidence || r.truncated || r.stats.securityCoverage?.note) && (
         <section className="space-y-2">
           {r.gate && <Note tone="red">{r.gate.reason} The points alone would give {r.rawScore}.</Note>}
           {r.lowConfidence && <Note>{r.lowConfidence}</Note>}
           {r.truncated && <Note>This repository is very large, so only part of it was reviewed.</Note>}
+          {r.stats.securityCoverage?.note && <Note>{r.stats.securityCoverage.note}</Note>}
         </section>
       )}
 
