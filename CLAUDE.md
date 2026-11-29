@@ -16,9 +16,12 @@ with every lost point tied to a file and line.
 - `core/review/` the reviewer: fetchRepo (GitHub tarball, limits), ast (parse/walk), source (file
   classes, parsing), hygiene, quality, duplication, osv (dependency vulnerabilities), rubric (points,
   caps, gates, labels), review (orchestrates), cli.
-- `core/review/security/` JS/TS security review: requests (request-data tracking), secrets, injection
-  (SQL, NoSQL, shell, deserialize, code eval, XXE, open redirect), routes (login checks, cross-file
-  mounts), idor. Tests in `core/test/security.test.js`.
+- `core/review/security/` security review. JS/TS: requests (request-data tracking), secrets, injection
+  (SQL, NoSQL, shell, deserialize, code eval, XXE, open redirect), routes (collected per file, resolved
+  once all files are read), guards (login checks judged by their code, across files), idor. Python and
+  Go: statements (line-based statement splitter), stringSql (SQL built by formatting), python (SQL,
+  shell, Flask/FastAPI routes), go (SQL, shell). Tests in `core/test/security.test.js`,
+  `guards.test.js` and `python-go.test.js`.
 - `api/` Express 5 + Mongoose; each scan runs in a worker thread (`reviewWorker.js` -> `work.js`).
   Scans expire after 24h (TTL); `RepoScore` (name/score/date, 90 days, default branch only) feeds
   `repoRoutes.js`: /api/repos, /api/leaderboard, /api/badge (SVG, `badge.js`), /api/og (PNG, `og.js`).

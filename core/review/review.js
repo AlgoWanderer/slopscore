@@ -128,6 +128,36 @@ function languageStats(sources) {
     .map(([name, n]) => ({ name, lines: n, share: total ? Math.round((n / total) * 1000) / 10 : 0 }));
 }
 
+// How deep the security review goes per language (security/index.js): JavaScript and TypeScript
+// get every check, Python and Go the injection checks (and routes for Python), the rest only the
+// leaked-secret check. Markup and styles hold no logic to review, so they are left out.
+const SECURITY_DEPTH = { JavaScript: 'full', TypeScript: 'full', Python: 'partial', Go: 'partial' };
+const NOT_LOGIC = new Set(['HTML', 'CSS']);
+const COVERAGE_NOTE_SHARE = 25;
+
+/**
+ * The share of the code the security review covers fully, partly, or only for leaked secrets,
+ * with a note when the secrets-only share is large enough to make the security score too kind.
+ * @param {{name:string, lines:number}[]} languages
+ */
+export function securityCoverage(languages) {
+  const counted = languages.filter((l) => !NOT_LOGIC.has(l.name));
+  const total = counted.reduce((n, l) => n + l.lines, 0);
+  const depthOf = (l) => SECURITY_DEPTH[l.name] ?? 'secrets';
+  const share = (depth) => (total ? Math.round((counted.filter((l) => depthOf(l) === depth).reduce((n, l) => n + l.lines, 0) / total) * 1000) / 10 : 0);
+  const secretsOnly = share('secrets');
+  const names = counted.filter((l) => depthOf(l) === 'secrets').slice(0, 3).map((l) => l.name);
+  return {
+    full: share('full'),
+    partial: share('partial'),
+    secretsOnly,
+    note:
+      secretsOnly >= COVERAGE_NOTE_SHARE
+        ? `The security checks for ${names.join(', ')} (${secretsOnly}% of the code) only look for leaked secrets, so the security part of this score may be too generous.`
+        : null,
+  };
+}
+
 /**
  * @param {{files:{path,content}[], entries:{path,size,binary,read}[]}} repo
  * @param {{dependencies?:{findings:object[], checked:number, limited:string|null}}} [options]
@@ -161,6 +191,7 @@ export function reviewRepo({ files, entries }, { dependencies } = {}) {
   }
 
   const result = scoreFindings(findings, { sourceLines });
+  const languages = languageStats(production);
   return {
     ...result,
     // A handful of lines cannot show much slop either way, so the score says little.
@@ -170,7 +201,8 @@ export function reviewRepo({ files, entries }, { dependencies } = {}) {
       sourceFiles: production.length,
       sourceLines,
       testFiles: production.filter((s) => isTestFile(s.path)).length,
-      languages: languageStats(production),
+      languages,
+      securityCoverage: securityCoverage(languages),
       duplication: { ratio: Math.round(dup.ratio * 1000) / 10, blocks: dup.blocks.slice(0, 10) },
       dependencies: {
         source: checked ? 'osv' : 'none',

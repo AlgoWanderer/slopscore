@@ -14,6 +14,7 @@ function printReport(repo, report, timings) {
   console.log(`\nSCORE ${report.score}/100  ${report.label}: ${report.blurb}`);
   console.log(report.gate ? `(${report.gate.reason} Without the cap: ${report.rawScore}.)` : '');
   if (report.lowConfidence) console.log(`(Low confidence: ${report.lowConfidence})`);
+  if (s.securityCoverage?.note) console.log(`(Security coverage: ${s.securityCoverage.note})`);
   console.log('');
   for (const c of report.categories) {
     console.log(`${c.name.padEnd(16)} -${String(c.penalty).padEnd(5)} / ${c.max}   (${c.findings.length} findings)`);

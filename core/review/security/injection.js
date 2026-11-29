@@ -9,7 +9,7 @@ const NOSQL_CLEANERS = /^(?:String|Number|parseInt|parseFloat|Boolean|ObjectId|i
 const SHELL_CLEANERS = /^(?:quote|escape\w*|shellEscape|shellQuote|Number|parseInt|parseFloat)$/i;
 
 const SQL_METHODS = new Set(['query', 'execute', 'raw', 'unsafe', '$queryRawUnsafe', '$executeRawUnsafe', 'all', 'run', 'get', 'prepare']);
-const SQL_TEXT = /\b(?:select\s[\s\S]*\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|where\s)/i;
+export const SQL_TEXT = /\b(?:select\s[\s\S]*\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|where\s)/i;
 const MONGO_METHODS = new Set([
   'find', 'findOne', 'findOneAndUpdate', 'findOneAndDelete', 'findOneAndRemove', 'findOneAndReplace',
   'updateOne', 'updateMany', 'deleteOne', 'deleteMany', 'replaceOne', 'countDocuments', 'count', 'exists', 'distinct', 'where', 'remove',

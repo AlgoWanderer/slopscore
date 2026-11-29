@@ -39,6 +39,8 @@ export interface Report {
     languages: { name: string; lines: number; share: number }[];
     duplication: { ratio: number; blocks: { a: { file: string; line: number }; b: { file: string; line: number }; lines: number }[] };
     dependencies?: { source: 'osv' | 'none' | 'built-in'; checked: number; note: string | null };
+    /** Share of the code each depth of security review covered (absent on reports made before it existed). */
+    securityCoverage?: { full: number; partial: number; secretsOnly: number; note: string | null };
   };
 }
 
