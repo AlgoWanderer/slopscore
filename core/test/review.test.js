@@ -101,6 +101,19 @@ describe('secrets', () => {
     expect(isPlaceholderSecret(`const k = "${AWS}";`, 'test/a.test.js')).toBe(false);
   });
 
+  it('only counts a private key when key data follows the header', () => {
+    const header = '-----BEGIN OPENSSH ' + 'PRIVATE KEY-----';
+    const body = 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW';
+    // A scanner's own test, or docs naming the format: just the header, nowhere near a key.
+    expect(isPlaceholderSecret(`expect(findSecrets("${header}")).toContain("Private key");`, 'hub/test/unit.test.ts', '});')).toBe(true);
+    expect(isPlaceholderSecret(`const re = /${header}/;`, 'src/scan.js', '')).toBe(true);
+    // Real keys: a PEM block over several lines, or one string with \n escapes, in any file.
+    expect(isPlaceholderSecret(header, 'deploy/id_ed25519', `${body}\n${body}`)).toBe(false);
+    expect(isPlaceholderSecret(`const k = "${header}\\n${body}\\n";`, 'src/ssh.js', '')).toBe(false);
+    expect(isPlaceholderSecret(`const k = "${header}\\n" +`, 'src/ssh.js', `  "${body}\\n" +`)).toBe(false);
+    expect(isPlaceholderSecret(`const k = "${header}\\n" +`, 'test/ssh.test.js', `  "${body}\\n" +`)).toBe(false);
+  });
+
   it('treats corpus/, testdata/ and __fixtures__/ as test data', () => {
     for (const p of ['corpus/apps/a/index.js', 'pkg/testdata/x.go', 'src/__fixtures__/a.js']) expect(isNonProduction(p)).toBe(true);
   });

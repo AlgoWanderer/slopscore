@@ -39,6 +39,20 @@ function hasSequence(s) {
   return false;
 }
 
+/**
+ * True when a private-key header has real key data after it: on the same line (a string with \n
+ * escapes) or on the next few lines (a PEM block). A lone "-----BEGIN ... PRIVATE KEY-----", as in a
+ * secret scanner's own tests or docs, is not a key.
+ */
+function hasKeyBody(lineText, nextLines) {
+  const text = `${lineText}\n${nextLines}`;
+  const start = text.search(/-----BEGIN[^-]*PRIVATE KEY-----/);
+  if (start < 0) return false;
+  const after = text.slice(start).replace(/^-----BEGIN[^-]*PRIVATE KEY-----/, '');
+  const body = after.split(/-----END/)[0].slice(0, 4000).replace(/\\[nr]|["'`+,;\s]/g, '');
+  return /[A-Za-z0-9+/=]{40,}/.test(body);
+}
+
 /** Used only for tests, samples, fixtures and docs: a real-looking key found there still counts. */
 function looksFakeKey(lineText, match, shape) {
   if (shape.kind === 'PRIVATE_KEY') {
@@ -55,9 +69,10 @@ function looksFakeKey(lineText, match, shape) {
  * or a password for a database on the developer's own machine, which protects nothing.
  * In docs, samples and tests, database URLs never count; only real API key formats do.
  */
-export function isPlaceholderSecret(lineText, file = '') {
+export function isPlaceholderSecret(lineText, file = '', nextLines = null) {
   const shape = KEY_FORMATS.find((s) => s.re.test(lineText));
   if (!shape) return false;
+  if (shape.kind === 'PRIVATE_KEY' && nextLines !== null && !hasKeyBody(lineText, nextLines)) return true;
   const match = lineText.match(new RegExp(`${shape.re.source}[^\\s'"\`]*`))?.[0] ?? '';
   if (PLACEHOLDER_TEXT.test(match)) return true;
   if ((isNonProduction(file) || DOC_FILE.test(file)) && looksFakeKey(lineText, match, shape)) return true;
@@ -67,8 +82,8 @@ export function isPlaceholderSecret(lineText, file = '') {
   return Boolean(creds && FAKE_PASSWORD.test(creds[2]));
 }
 
-function classifySecret(finding, lineText) {
-  if (KEY_FORMATS.some((s) => s.re.test(lineText))) return isPlaceholderSecret(lineText, finding.file) ? null : finding;
+function classifySecret(finding, lineText, nextLines) {
+  if (KEY_FORMATS.some((s) => s.re.test(lineText))) return isPlaceholderSecret(lineText, finding.file, nextLines) ? null : finding;
   if (isNonProduction(finding.file)) return null;
   const values = [...lineText.matchAll(QUOTED)].map((m) => m[2]);
   const best = values.sort((a, b) => entropy(b) - entropy(a))[0] ?? '';
@@ -93,7 +108,8 @@ function securityFindings(sources) {
     // Unguarded GET routes are often public on purpose, so they cost a single point.
     if (raw.ruleId === 'route-no-auth' && raw.severity === 'low') return [{ ...raw, points: 1 }];
     if (raw.ruleId !== 'secret-hardcoded') return [raw];
-    const finding = classifySecret(raw, (byPath.get(raw.file) ?? '').split(/\r?\n/)[raw.line - 1] ?? '');
+    const lines = (byPath.get(raw.file) ?? '').split(/\r?\n/);
+    const finding = classifySecret(raw, lines[raw.line - 1] ?? '', lines.slice(raw.line, raw.line + 3).join('\n'));
     return finding ? [finding] : [];
   });
 }
@@ -109,7 +125,7 @@ function textSecretFindings(files) {
     if (!lang && !TEXT_CONFIG.test(f.path)) continue;
     const lines = f.content.split(/\r?\n/);
     for (const raw of findKeysInText(f.path, f.content)) {
-      if (isPlaceholderSecret(lines[raw.line - 1] ?? '', f.path)) continue;
+      if (isPlaceholderSecret(lines[raw.line - 1] ?? '', f.path, lines.slice(raw.line, raw.line + 3).join('\n'))) continue;
       out.push({ ruleId: raw.ruleId, category: 'security', severity: raw.severity, file: f.path, line: raw.line, message: raw.message, snippet: raw.snippet });
     }
   }
