@@ -38,11 +38,16 @@ export function isOwnSource(path) {
   return languageOf(path) !== null && !VENDORED.test(path) && !MINIFIED.test(path);
 }
 
-export const isTestFile = (path) => /(?:^|\/)(?:__tests__|tests?|spec|specs|e2e|integration|cypress|playwright)\/|[._-](?:test|spec)\.[a-z]+$|(?:^|\/)test_[^/]+\.py$|_test\.(?:go|py)$/i.test(path);
+// Test folders (tests/, app-tests/, e2e/), test files, test-runner configs, and settings modules
+// used only by the test suite or CI (settings/test.py, config/ci.py).
+export const isTestFile = (path) =>
+  /(?:^|\/)(?:__tests__|(?:[\w-]*[-_])?tests?|spec|specs|e2e|integration|cypress|playwright)\/|[._-](?:test|spec)\.[a-z]+$|(?:^|\/)test_[^/]+\.py$|_test\.(?:go|py)$|(?:^|\/)(?:playwright|cypress|jest|vitest|karma)\.config\.[cm]?[jt]s$|(?:^|\/)(?:settings|config)\/(?:test|tests|testing|ci)\.py$/i.test(path);
 
 /** Example, demo and documentation code: not what ships, so only real leaked secrets count there. */
-export const EXAMPLE = /(?:^|\/)(?:examples?|demos?|samples?|fixtures?|__fixtures__|testdata|test-data|corpus|docs?|docs_src|benchmarks?|playground|__mocks__)\//i;
-export const isNonProduction = (path) => isTestFile(path) || EXAMPLE.test(path);
+export const EXAMPLE = /(?:^|\/)(?:examples?|demos?|samples?|fixtures?|__fixtures__|testdata|test-data|corpus|docs?|docs_src|benchmarks?|playground|__mocks__|\.semgrep)\//i;
+// Database migrations run SQL the developers wrote, once, from the command line: never with user input.
+export const MIGRATION = /(?:^|\/)(?:migrations?|alembic)\//i;
+export const isNonProduction = (path) => isTestFile(path) || EXAMPLE.test(path) || MIGRATION.test(path);
 
 /** Well-known third-party libraries that projects copy into their own folders. */
 const THIRD_PARTY = /(?:^|\/)(?:font-?awesome|fa|bootstrap|jquery|normalize|animate|popper|lodash|moment|chart|highlight|prism|codemirror|ace|tinymce|ckeditor)(?:[.-][\w.-]*)?(?:\/|\.(?:js|css|less|scss)$)/i;

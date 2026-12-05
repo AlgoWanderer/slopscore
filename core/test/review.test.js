@@ -111,7 +111,8 @@ describe('secrets', () => {
     expect(isPlaceholderSecret(header, 'deploy/id_ed25519', `${body}\n${body}`)).toBe(false);
     expect(isPlaceholderSecret(`const k = "${header}\\n${body}\\n";`, 'src/ssh.js', '')).toBe(false);
     expect(isPlaceholderSecret(`const k = "${header}\\n" +`, 'src/ssh.js', `  "${body}\\n" +`)).toBe(false);
-    expect(isPlaceholderSecret(`const k = "${header}\\n" +`, 'test/ssh.test.js', `  "${body}\\n" +`)).toBe(false);
+    // Tests sign and verify with keys made for the test.
+    expect(isPlaceholderSecret(`const k = "${header}\\n" +`, 'test/ssh.test.js', `  "${body}\\n" +`)).toBe(true);
   });
 
   it('treats corpus/, testdata/ and __fixtures__/ as test data', () => {

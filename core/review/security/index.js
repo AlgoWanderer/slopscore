@@ -10,8 +10,22 @@ import { guardDefinitions } from './guards.js';
 import { findIdor } from './idor.js';
 import { collectPython, resolvePythonRoutes } from './python.js';
 import { findGoIssues } from './go.js';
+import { statements } from './statements.js';
+import { fixedSql } from './fixedSql.js';
 
 const JS_LIKE = /\.(?:c|m)?[jt]sx?$/i;
+
+/** Per Go package (folder): helpers in it that return only fixed SQL text, like an IN (?, ?) builder. */
+function goFixedHelpers(sources) {
+  const byDir = new Map();
+  for (const { path, content } of sources) {
+    if (!/\.go$/i.test(path) || !/\bfunc\b/.test(content)) continue;
+    const dir = path.replace(/[^/]*$/, '');
+    const set = byDir.get(dir) ?? byDir.set(dir, new Set()).get(dir);
+    for (const fn of fixedSql(statements(content, 'go'), 'go').functions) set.add(fn);
+  }
+  return byDir;
+}
 
 /**
  * @param {{path:string, content:string}[]} sources the repository's own source files
@@ -24,6 +38,7 @@ export function findSecurityIssues(sources) {
   const jsGuards = new Map();
   const pyRoutes = [];
   const pyGuards = new Map();
+  const goShared = goFixedHelpers(sources);
 
   for (const { path, content } of sources) {
     if (/\.py$/i.test(path)) {
@@ -34,7 +49,7 @@ export function findSecurityIssues(sources) {
       continue;
     }
     if (/\.go$/i.test(path)) {
-      findings.push(...findGoIssues(path, content));
+      findings.push(...findGoIssues(path, content, goShared.get(path.replace(/[^/]*$/, ''))));
       continue;
     }
     if (!JS_LIKE.test(path)) continue;

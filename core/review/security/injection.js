@@ -64,6 +64,9 @@ function builtFromValues(node) {
 
 function checkNoSql(call, ctx) {
   if (!MONGO_METHODS.has(methodName(call)) || call.callee.type !== 'MemberExpression') return null;
+  // knex('users').where({ name }) is SQL: values are bound as parameters, and an object cannot add operators.
+  const callLine = ctx.lines[(call.loc?.start.line ?? 1) - 1] ?? '';
+  if (methodName(call) === 'where' && /\bknex\b|\b\w+\(\s*['"`][\w.]+['"`]\s*\)\s*\.where\b|\.(?:from|table|into)\(/.test(callLine)) return null;
   const arg = call.arguments[0];
   if (!arg) return null;
   const whole = requestPart(arg) ?? (arg.type === 'Identifier' ? ctx.vars.get(arg.name) : null);

@@ -165,7 +165,10 @@ function lineChecks(file, content, lang) {
       // Tests pickle and shell out on purpose, with their own data.
       if (!test && /subprocess\.\w+\([^)]*shell\s*=\s*True/.test(text)) out.push(f('shell-injection', 'security', 'high', file, line, 'shell=True passes the command through a shell; any user input in it can run extra commands.'));
       const deserialize = !test && pythonDeserialize(text, next);
-      if (deserialize) out.push(f('unsafe-deserialize', 'security', deserialize.severity, file, line, deserialize.message));
+      // Data whose signature was checked first (verify_signed, itsdangerous, django.core.signing)
+      // can only have been written by the program itself.
+      const signed = deserialize && /pickle/.test(text) && /\bverify_\w*sign|\bunsign\(|\bsigning\.loads|hmac\.compare_digest/.test(content);
+      if (deserialize) out.push(f('unsafe-deserialize', 'security', signed ? 'low' : deserialize.severity, file, line, signed ? 'pickle loads data whose signature the program checks first. Safe while the signing key stays secret.' : deserialize.message));
       if (!test && /^\s*print\(/.test(text)) debug++;
     }
     if (lang === 'JavaScript' || lang === 'TypeScript') {

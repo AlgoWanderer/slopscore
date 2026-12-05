@@ -60,12 +60,13 @@ export function findKeysInText(file, text) {
 
 const STRONG_NAME = /secret|passw(?:or)?d|passwd|pwd|private[-_]?key/i;
 const WEAK_NAME = /api[-_]?key|apikey|access[-_]?key|auth[-_]?key|token|credential/i;
-const NOT_A_SECRET_NAME = /public|publishable|placeholder|label|field|header|name$|path|url$|type|length|prefix|suffix|expir|ttl|timeout|event|cookie[-_]?name|storage|regex|pattern|hint|message|error|policy|confirm/i;
+const NOT_A_SECRET_NAME = /public|publishable|placeholder|label|field|header|name$|path|url$|type|length|prefix|suffix|expir|ttl|timeout|event|cookie[-_]?name|storage|regex|pattern|hint|message|error|policy|confirm|identifier/i;
 const PLACEHOLDER_VALUE = /^(?:x+|\*+|\.+|-+|null|undefined|none|true|false|redacted|todo|tbd)$|change[-_ ]?me|your[-_ ]|example|placeholder|dummy|<[^>]*>|\$\{|^process\.env/i;
 
 /** Whether a string stored under `name` looks like a real secret value. */
 function secretUnderName(name, value) {
-  if (!name || NOT_A_SECRET_NAME.test(name)) return false;
+  // A key like 'POST /api/me/password' names a route, not a setting.
+  if (!name || NOT_A_SECRET_NAME.test(name) || /[\s/]/.test(name)) return false;
   if (/\s/.test(value) || value.length < 6 || PLACEHOLDER_VALUE.test(value) || /^\w+:\/\//.test(value)) return false;
   if (STRONG_NAME.test(name)) return true;
   return WEAK_NAME.test(name) && value.length >= 16 && entropy(value) >= 3.5;

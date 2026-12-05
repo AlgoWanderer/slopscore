@@ -52,6 +52,28 @@ function functionsOf(stmts, lines) {
   return out;
 }
 
+/**
+ * Classes with their base classes and the dependencies their class-level attributes declare
+ * (`user: PrivateUser = Depends(get_admin_user)`), which FastAPI class-based views apply to every
+ * route method.
+ */
+function classesOf(stmts) {
+  const classes = new Map();
+  stmts.forEach((s, k) => {
+    const m = /^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:/.exec(s.code);
+    if (!m) return;
+    const bases = (m[2] ?? '').split(',').map((b) => b.trim()).filter((b) => /^[\w.]+$/.test(b));
+    const deps = [];
+    for (let j = k + 1; j < stmts.length && stmts[j].indent > s.indent; j++) {
+      const t = stmts[j];
+      if (t.indent !== stmts[k + 1].indent || /^(?:@|(?:async\s+)?def\s)/.test(t.code)) continue;
+      for (const d of t.code.matchAll(DEPENDS)) deps.push(d[1]);
+    }
+    classes.set(m[1], { bases, deps, line: s.line, indent: s.indent });
+  });
+  return classes;
+}
+
 /** `from .auth import login_required as lr` and `import auth`: local name -> { module, name }. */
 function importsOf(stmts) {
   const imports = new Map();
@@ -61,6 +83,8 @@ function importsOf(stmts) {
       for (const part of from[2].split(',')) {
         const [name, alias] = part.trim().split(/\s+as\s+/);
         if (name && name !== '*') imports.set(alias ?? name, { module: from[1], name });
+        // `from .base import *`: kept under a key no Python name can have, for classGuarded.
+        if (name === '*') imports.set(`*${from[1]}`, { module: from[1], name: '*' });
       }
     }
     const plain = /^import\s+([\w.]+)(?:\s+as\s+(\w+))?$/.exec(code);
@@ -105,8 +129,11 @@ export function collectPython(file, content) {
     if (hook && GUARD_BODY.test(f.body)) guardedObjects.add(hook);
   }
 
+  const classes = classesOf(stmts);
+  const classAt = (line, indent) => [...classes].filter(([, c]) => c.line < line && c.indent < indent).sort((a, b) => b[1].line - a[1].line)[0]?.[0];
   const routes = [];
   for (const f of functions) {
+    const def = stmts.find((s) => s.line === f.line);
     const decorators = f.decorators.filter((d) => !ROUTE.test(d.code)).map((d) => /^@([\w.]+)/.exec(d.code)?.[1]).filter(Boolean);
     const dependencies = [...f.text.matchAll(DEPENDS)].map((m) => m[1]);
     for (const d of f.decorators) {
@@ -115,10 +142,10 @@ export function collectPython(file, content) {
       if (!path?.startsWith('/')) continue;
       const verb = routeVerb(m[2], d);
       if (isPublicPath(path, verb)) continue;
-      routes.push({ verb, path, line: d.line, decorators, dependencies, types: f.types, inline: guardedObjects.has(m[1]) || INLINE_AUTH.test(f.body) });
+      routes.push({ verb, path, line: d.line, decorators, dependencies, types: f.types, cls: def.indent > 0 ? classAt(f.line, def.indent) : undefined, inline: guardedObjects.has(m[1]) || INLINE_AUTH.test(f.body) });
     }
   }
-  return { findings, routes, guards: { defs, aliases, imports: importsOf(stmts) } };
+  return { findings, routes, guards: { defs, aliases, classes, imports: importsOf(stmts) } };
 }
 
 /** The repository file a Python module name points at, among the files that were read. */
@@ -160,6 +187,22 @@ export function resolvePythonRoutes(file, { routes }, index) {
     if (entry.aliases.has(name)) return known(path, entry.aliases.get(name), depth + 1);
     return imp && imp.name !== '*' ? follow(imp.module, imp.name) : undefined;
   };
+  // A class-based view is guarded when its class or a base class declares a login dependency.
+  const classGuarded = (path, name, depth = 0) => {
+    const entry = index.get(path);
+    if (!entry || depth > 12) return false;
+    const [head, ...rest] = name.split('.');
+    const c = rest.length === 0 ? entry.classes?.get(name) : undefined;
+    if (c) return c.deps.some((d) => known(path, d) ?? DEPENDENCY_NAME.test(d)) || c.bases.some((b) => classGuarded(path, b, depth + 1));
+    const imp = entry.imports.get(head);
+    if (!imp && rest.length === 0) {
+      // Maybe it comes in through `from .base import *`.
+      const stars = [...entry.imports.keys()].filter((k) => k.startsWith('*')).map((k) => moduleFile(path, k.slice(1), index));
+      return stars.some((next) => next && classGuarded(next, name, depth + 1));
+    }
+    const next = imp && moduleFile(path, imp.module, index);
+    return next ? classGuarded(next, imp.name === '*' ? rest.at(-1) : imp.name, depth + 1) : false;
+  };
   return routes.map((r) => ({
     verb: r.verb,
     path: r.path,
@@ -169,6 +212,7 @@ export function resolvePythonRoutes(file, { routes }, index) {
       r.decorators.some((d) => known(file, d) ?? AUTH_NAME.test(d)) ||
       r.dependencies.some((d) => known(file, d) ?? DEPENDENCY_NAME.test(d)) ||
       // A parameter typed with a dependency alias (current_user: CurrentUser) counts only when it leads to a check.
-      r.types.some((t) => known(file, t) === true),
+      r.types.some((t) => known(file, t) === true) ||
+      (r.cls !== undefined && classGuarded(file, r.cls)),
   }));
 }

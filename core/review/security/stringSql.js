@@ -5,6 +5,7 @@
 // from another file (a view calling a database helper); it then costs less (medium, not critical).
 import { SQL_TEXT } from './injection.js';
 import { callArgs, namesPattern, stringsIn } from './statements.js';
+import { fixedSql } from './fixedSql.js';
 
 // Ways of putting a value into a string, per language. $S/$F are string placeholders (statements.js).
 const FORMATTING = {
@@ -92,9 +93,10 @@ const unwrapSql = (arg) => SQL_WRAPPER.exec(arg)?.[1].trim() ?? arg;
  *   request: request data in statement code; sink: query calls (global regex) ending at their "("
  * @returns {{line:number, tainted:boolean}[]} one per statement; tainted when request data is visible
  */
-export function builtSqlCalls(stmts, { lang, request, sink }) {
+export function builtSqlCalls(stmts, { lang, request, sink, shared }) {
   const assignments = assignmentsOf(stmts, lang);
   const taints = requestTaint(stmts, { lang, request }, assignments);
+  const isFixed = fixedSql(stmts, lang, shared);
 
   const assignmentAt = new Map(assignments.map((a) => [a.stmt, a]));
 
@@ -107,12 +109,12 @@ export function builtSqlCalls(stmts, { lang, request, sink }) {
     const known = sqlVars.get(name);
     if (a.op === '+=') {
       if (!known) return;
-      known.built ||= formats(a.rhs, lang) || /^[A-Za-z_]/.test(a.rhs);
+      known.built ||= (formats(a.rhs, lang) || /^[A-Za-z_]/.test(a.rhs)) && !isFixed(a.rhs, a.strings, a.stmt.line);
       known.tainted ||= taints(a.rhs, a.strings);
     } else if (sqlTextIn(a.rhs, a.strings)) {
-      sqlVars.set(name, { built: formats(a.rhs, lang), tainted: taints(a.rhs, a.strings) });
+      sqlVars.set(name, { built: formats(a.rhs, lang) && !isFixed(a.rhs, a.strings, a.stmt.line), tainted: taints(a.rhs, a.strings) });
     } else if (sqlVars.has(formattedVar(a.rhs))) {
-      sqlVars.set(name, { built: true, tainted: sqlVars.get(formattedVar(a.rhs)).tainted || taints(a.rhs, a.strings) });
+      sqlVars.set(name, { built: sqlVars.get(formattedVar(a.rhs)).built || !isFixed(a.rhs, a.strings, a.stmt.line), tainted: sqlVars.get(formattedVar(a.rhs)).tainted || taints(a.rhs, a.strings) });
     } else {
       sqlVars.delete(name); // reassigned to something that is not SQL
     }
@@ -122,9 +124,9 @@ export function builtSqlCalls(stmts, { lang, request, sink }) {
   for (const s of stmts) {
     if (FUNCTION_START[lang].test(s.code)) sqlVars.clear();
     const hit = [...s.code.matchAll(sink)].flatMap((m) => callArgs(s.code, m.index + m[0].length - 1).map(unwrapSql)).find((arg) => {
-      if (sqlTextIn(arg, s.strings) && formats(arg, lang)) return true;
+      if (sqlTextIn(arg, s.strings) && formats(arg, lang)) return !isFixed(arg, s.strings, s.line);
       if (sqlVars.get(arg)?.built) return true;
-      return sqlVars.has(formattedVar(arg));
+      return sqlVars.has(formattedVar(arg)) && (sqlVars.get(formattedVar(arg)).built || !isFixed(arg, s.strings, s.line));
     });
     if (hit !== undefined) {
       const varName = sqlVars.has(hit) ? hit : formattedVar(hit);

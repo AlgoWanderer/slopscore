@@ -11,7 +11,9 @@ export const MUTATING = new Set(['post', 'put', 'patch', 'delete', 'del']);
 const ROUTER_OBJECT = /^(?:app|api|server|routes?|r|\w*[Rr]outer|\w*[Rr]outes|\w*[Aa]pp)$/;
 
 // Paths that are public on purpose.
-const PUBLIC_PATH = /(?:^|\/)(?:log-?in|log-?out|sign-?in|sign-?up|sign-?out|register|forgot\w*|reset\w*|password|verify\w*|confirm\w*|activate|callback|oauth\w*|auth|health\w*|status|ping|webhooks?|public|static|assets|favicon\S*|robots\.txt|sitemap\S*|docs?|swagger\S*|metrics|csrf\S*|captcha|contact|subscribe|newsletter|session|token)(?:$|[/.?:-])/i;
+const PUBLIC_PATH = /(?:^|\/)(?:log-?in|log-?out|sign-?in|sign-?up|sign-?out|register|forgot\w*|reset\w*|password|verify\w*|confirm\w*|activate|callback|oauth\w*|auth|health\w*|status|ping|webhooks?|public|static|assets|favicon\S*|robots\.txt|sitemap\S*|docs?|swagger\S*|metrics|csrf\S*|captcha|contact|subscribe|newsletter|session|token|setup[\w-]*|install)(?:$|[/.?:-])/i;
+// An if-condition that holds only while developing or testing.
+const DEV_ONLY = /\b(?:is)?Dev(?:elopment)?(?:Env|Mode)?\b|\bdevelopment\b|NODE_ENV\s*!==?\s*['"`]production|\bisTest(?:Env)?\b|NODE_ENV\s*===?\s*['"`](?:development|test)/i;
 
 // Catch-all routes ('*', '/*', '*splat', Express 5's '/{*splat}') are 404 or framework fallbacks, not features.
 export const isPublicPath = (path, verb) => PUBLIC_PATH.test(path) || /^\/?\{?\*/.test(path) || (verb === 'get' && path === '/');
@@ -39,8 +41,10 @@ export function collectRoutes(file, { ast, code }) {
   const routes = [];
   const describe = (n) => describeMiddleware(n, code);
 
-  walk(ast, (node) => {
+  walk(ast, (node, ancestors = []) => {
     if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return;
+    // Routes added only in development (`if (isDevEnv()) app.post('/test-webhook', ...)`) never reach users.
+    if (ancestors.some((a) => a.type === 'IfStatement' && a.consequent && DEV_ONLY.test(code.slice(a.test.start, a.test.end)) && a.consequent.start <= node.start && node.end <= a.consequent.end)) return;
     const method = methodName(node);
     const target = node.callee.object;
     const line = node.loc?.start.line ?? 1;

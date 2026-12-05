@@ -75,25 +75,49 @@ export function isPlaceholderSecret(lineText, file = '', nextLines = null) {
   const shape = KEY_FORMATS.find((s) => s.re.test(lineText));
   if (!shape) return false;
   if (shape.kind === 'PRIVATE_KEY' && nextLines !== null && !hasKeyBody(lineText, nextLines)) return true;
+  // Tests sign and verify with keys made for the test (certificates for a fake server, JWT tests).
+  if (shape.kind === 'PRIVATE_KEY' && isNonProduction(file)) return true;
+  // An access key id in a URL (a presigned S3 link, an Amazon product link) is public by design:
+  // without its secret half it opens nothing.
+  if (shape.kind === 'AWS_ACCESS_KEY_ID' && /[?&][\w-]+=(?:AKIA|ASIA)[0-9A-Z]{16}\b/.test(lineText)) return true;
   const match = lineText.match(new RegExp(`${shape.re.source}[^\\s'"\`]*`))?.[0] ?? '';
   if (PLACEHOLDER_TEXT.test(match)) return true;
   if ((isNonProduction(file) || DOC_FILE.test(file)) && looksFakeKey(lineText, match, shape)) return true;
   if (!URI_SHAPES.has(shape.kind)) return false;
   if (DOC_FILE.test(file) || isNonProduction(file) || LOCAL_HOST.test(match)) return true;
   const creds = URI_CREDS.exec(match);
-  return Boolean(creds && FAKE_PASSWORD.test(creds[2]));
+  // mysql://shiori:shiori@db: a password equal to the user name is a compose-file default.
+  return Boolean(creds && (FAKE_PASSWORD.test(creds[2]) || creds[2] === creds[1]));
+}
+
+/**
+ * Google Maps and Firebase keys ship to every browser by design: they are protected by restricting
+ * them, not by hiding them. Other Google keys (Gemini, Cloud) are real secrets and keep full weight.
+ */
+function browserKey(finding, lineText, nextLines) {
+  if (!/\bAIza[\w-]{35}/.test(lineText) || !/maps?\b|maps?_|firebase|places|recaptcha|youtube|authDomain/i.test(`${lineText}\n${nextLines}`)) return finding;
+  return { ...finding, ruleId: 'secret-possible', severity: 'medium', message: 'A Google Maps or Firebase key is in the code. These are public by design, but make sure it is restricted to your site and the APIs it needs.' };
 }
 
 function classifySecret(finding, lineText, nextLines) {
-  if (KEY_FORMATS.some((s) => s.re.test(lineText))) return isPlaceholderSecret(lineText, finding.file, nextLines) ? null : finding;
+  if (KEY_FORMATS.some((s) => s.re.test(lineText))) {
+    if (isPlaceholderSecret(lineText, finding.file, nextLines)) return null;
+    return browserKey(finding, lineText, nextLines);
+  }
   if (isNonProduction(finding.file)) return null;
   const values = [...lineText.matchAll(QUOTED)].map((m) => m[2]);
   const best = values.sort((a, b) => entropy(b) - entropy(a))[0] ?? '';
   if (best.length < 12 || entropy(best) < 3.2) return null;
+  // A bcrypt or Argon2 hash is what a password becomes, not a password.
+  if (/^\$(?:2[abxy]?|argon2\w*|scrypt|pbkdf2[\w-]*)\$/.test(best)) return null;
   // 'test-release-credential', 'dummy-password-123': values that say they are not real.
   if (/(?:^|[-_.\s])(?:test|fake|dummy|mock|sample|example|placeholder|changeme)(?:$|[-_.\s\d])/i.test(best)) return null;
   // A regex pattern ('[A-Za-z0-9._~+/-]+=*') describes what a token looks like; it is not one.
   if (/^\^?\[[^\]]+\][+*?{]|\\[dws]|\(\?[:=!]/.test(best)) return null;
+  // '/api/users/forgot-password' is a path, 'label.change-password' a translation key, and
+  // 'password-with-at-least-32-characters' says what belongs there.
+  if (/^\//.test(best) || /^[a-z][\w-]*(?:\.[a-z][\w-]*)+$/i.test(best)) return null;
+  if (/(?:^|[-_ ])(?:with|least|characters|must|your)(?:$|[-_ ])/i.test(best)) return null;
   return { ...finding, ruleId: 'secret-possible', severity: 'medium', message: 'A secret-looking value is written directly in the code. If it is real, move it to an environment variable and rotate it.' };
 }
 import { checkHygiene } from './hygiene.js';
@@ -129,8 +153,9 @@ function textSecretFindings(files) {
     if (!lang && !TEXT_CONFIG.test(f.path)) continue;
     const lines = f.content.split(/\r?\n/);
     for (const raw of findKeysInText(f.path, f.content)) {
-      if (isPlaceholderSecret(lines[raw.line - 1] ?? '', f.path, lines.slice(raw.line, raw.line + 3).join('\n'))) continue;
-      out.push({ ruleId: raw.ruleId, category: 'security', severity: raw.severity, file: f.path, line: raw.line, message: raw.message, snippet: raw.snippet });
+      const next = lines.slice(raw.line, raw.line + 3).join('\n');
+      if (isPlaceholderSecret(lines[raw.line - 1] ?? '', f.path, next)) continue;
+      out.push(browserKey({ ruleId: raw.ruleId, category: 'security', severity: raw.severity, file: f.path, line: raw.line, message: raw.message, snippet: raw.snippet }, lines[raw.line - 1] ?? '', next));
     }
   }
   return out;

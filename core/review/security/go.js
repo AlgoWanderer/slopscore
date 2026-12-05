@@ -13,11 +13,11 @@ const TRUSTED_TYPE = /\btemplate\.(?:HTML|JS|HTMLAttr|URL|CSS)\s*\(/g;
 const SHELL = /^(?:(?:\/usr)?\/bin\/)?(?:sh|bash|zsh|cmd(?:\.exe)?|powershell)$/i;
 
 /** Findings for one Go file. */
-export function findGoIssues(file, content) {
+export function findGoIssues(file, content, shared) {
   const lines = content.split(/\r?\n/);
   const stmts = statements(content, 'go');
   const snippet = (line) => (lines[line - 1] ?? '').trim().slice(0, 300);
-  const findings = builtSqlCalls(stmts, { lang: 'go', request: REQUEST, sink: SQL_SINK }).map((hit) => builtSqlFinding(file, hit, snippet(hit.line)));
+  const findings = builtSqlCalls(stmts, { lang: 'go', request: REQUEST, sink: SQL_SINK, shared }).map((hit) => builtSqlFinding(file, hit, snippet(hit.line)));
 
   const taints = requestTaint(stmts, { lang: 'go', request: REQUEST });
   for (const s of stmts) {

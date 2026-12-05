@@ -49,7 +49,9 @@ describe('fair penalties', () => {
   it('charges little for a committed .env that holds only placeholders', () => {
     const env = (content) => checkHygiene([{ path: '.env', size: 10 }], [{ path: '.env', content }]).find((f) => f.ruleId === 'env-committed')?.severity;
     expect(env('SECRET_KEY=changethis\nPOSTGRES_PASSWORD=changethis\nDOMAIN=localhost')).toBe('low');
-    expect(env('VITE_API_URL=http://localhost:8000')).toBe('low');
+    // Nothing secret-named at all (or only links): plain configuration, no finding.
+    expect(env('VITE_API_URL=http://localhost:8000')).toBeUndefined();
+    expect(env('PB_OAUTH2_DOCS = "https://pocketbase.io/docs/authentication"')).toBeUndefined();
     expect(env('SECRET_KEY=8f2a9c1e77b04d5e\nDOMAIN=localhost')).toBe('high');
   });
   it('treats sign-up (POST /users taking a password) as public by design', () => {

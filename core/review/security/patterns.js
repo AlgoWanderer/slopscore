@@ -15,7 +15,10 @@ const WEAK_HASH = /\b(?:hashlib\.)?(?:md5|sha1)\s*\(|createHash\(\s*['"`](?:md5|
 const PASSWORD = /pass(?:word|wd)|\bpwd\b|\bpass\b/i;
 // Checking a password against a breach list (k-anonymity) is a legitimate use of sha1.
 const NOT_STORAGE = /pwned|hibp|breach|gravatar|etag|checksum/i;
-const AUTOESCAPE_OFF = /\bautoescape\s*[=:]\s*(?:False|false)\b|\{%-?\s*autoescape\s+(?:false|off)\s*-?%\}/;
+// Plain-text bodies and subject lines of emails: no browser renders them, so raw output is right.
+// Django's registration/password_reset_email.html is sent as plain text too.
+const PLAIN_TEXT_TEMPLATE = /(?:^|[/_.-])(?:text|txt|subject|plain)(?:[/_.-][^/]*)?\.\w+$|(?:^|\/)registration\/[\w-]*_email\.html$/i;
+const AUTOESCAPE_OFF =/\bautoescape\s*[=:]\s*(?:False|false)\b|\{%-?\s*autoescape\s+(?:false|off)\s*-?%\}/;
 // Template output that skips escaping: EJS <%- x %>, Jinja/Django {{ x|safe }}, Handlebars {{{ x }}}, Blade {!! x !!}.
 const RAW_OUTPUT = [/<%-\s*([^%]+?)\s*-?%>/g, /\{\{\s*([^}]*?)\|\s*safe\b[^}]*\}\}/g, /\{\{\{\s*([^}>][^}]*?)\s*\}\}\}/g, /\{!!\s*(.+?)\s*!!\}/g];
 // Layout slots and partials hold the app's own HTML, not user input.
@@ -91,7 +94,9 @@ function codeFindings(file, lang, lines, content) {
     const line = i + 1;
     if (!text.trim()) return;
     if (weakHash(text, raw[i] ?? text)) out.push(make('weak-password-hash', 'high', file, line, text, 'A password is hashed with MD5 or SHA-1. These are fast, unsalted hashes, so a leaked database gives the passwords away; use bcrypt, scrypt or Argon2.'));
-    if (AUTOESCAPE_OFF.test(text)) out.push(make('xss', 'medium', file, line, text, 'Template auto-escaping is turned off, so any user text a template shows can carry a script (XSS). Leave autoescape on and mark only trusted HTML as safe.'));
+    // Templates for file names, prompts or plain text are not HTML; escaping them would be wrong.
+    const textTemplate = lang === 'Python' && /\b(?:Environment|Template)\(/.test(text) && !/html/i.test(content);
+    if (AUTOESCAPE_OFF.test(text)) out.push(make('xss', textTemplate ? 'low' : 'medium', file, line, text, 'Template auto-escaping is turned off, so any user text a template shows can carry a script (XSS). Leave autoescape on and mark only trusted HTML as safe.'));
     if (COOKIE_READABLE.test(text)) out.push(make('insecure-cookie', 'medium', file, line, text, 'A cookie is set with httpOnly turned off, so any script on the page (including injected ones) can read and steal it.'));
     if (lang === 'Python' && JWT_UNVERIFIED.test(text)) out.push(make('jwt-unverified', 'high', file, line, text, 'A JWT is decoded without checking its signature, so anyone can write their own token and be trusted. Verify it with the key and a fixed algorithm.'));
     if (jsLike && /algorithms\s*:\s*\[\s*['"]none['"]/i.test(text)) out.push(make('jwt-unverified', 'high', file, line, text, 'JWTs with the "none" algorithm are accepted, so tokens need no signature at all.'));
@@ -133,7 +138,7 @@ export function findPatternIssues(files) {
   for (const { path, content } of files) {
     if (VENDORED.test(path) || MINIFIED.test(path) || isNonProduction(path)) continue;
     const lang = languageOf(path);
-    if (TEMPLATE.test(path)) out.push(...templateFindings(path, content.split(/\r?\n/)));
+    if (TEMPLATE.test(path) && !PLAIN_TEXT_TEMPLATE.test(path)) out.push(...templateFindings(path, content.split(/\r?\n/)));
     if (lang && lang !== 'HTML' && lang !== 'CSS') out.push(...codeFindings(path, lang, withoutComments(content, lang).split(/\r?\n/), content));
   }
   return [...out, ...findPlaintextPasswords(files)];
