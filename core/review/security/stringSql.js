@@ -93,6 +93,9 @@ export const builtSqlFinding = (file, { line, tainted, whole }, snippet) => ({
 const SQL_WRAPPER = /^\s*(?:(?:sa|sqlalchemy|sql)\.)?(?:text|SQL)\s*\(([\s\S]*)\)\s*$/;
 const unwrapSql = (arg) => SQL_WRAPPER.exec(arg)?.[1].trim() ?? arg;
 
+// SQLAlchemy / SQLModel statements and squirrel-style builders: values in them travel as parameters.
+const QUERY_BUILDER = /^\s*\(?\s*(?:sa\.|sqlalchemy\.|sq\.|squirrel\.)?(?:select|insert|update|delete|union|exists)\s*\(|\.(?:where|filter|filter_by|values|order_by|join)\s*\(/;
+
 /**
  * Finds SQL built by string formatting that reaches a query call.
  * @param {ReturnType<import('./statements.js').statements>} stmts
@@ -142,7 +145,10 @@ export function builtSqlCalls(stmts, { lang, request, sink, shared, params }) {
       // The whole query comes from the request: cursor.execute(request.GET['sql']).
       if (!/\.(?:execute|executescript|raw|Query|QueryRow|Exec|QueryContext|QueryRowContext|ExecContext)\s*\($/.test(m[0])) return false;
       const first = unwrapSql(callArgs(s.code, m.index + m[0].length - 1)[0] ?? '');
-      return first && !/\$[SF]\d+/.test(first) && taints(first, s.strings, s.line);
+      if (!first || /\$[SF]\d+/.test(first) || QUERY_BUILDER.test(first) || !taints(first, s.strings, s.line)) return false;
+      // A name holding a query builder's statement (stmt = sa.select(User).where(User.name == q)) binds its values.
+      const set = /^\w+$/.test(first.trim()) && [...assignments].reverse().find((a) => a.stmt.line < s.line && a.targets.includes(first.trim()));
+      return !(set && QUERY_BUILDER.test(set.rhs));
     })) {
       out.push({ line: s.line, tainted: true, whole: true });
     }

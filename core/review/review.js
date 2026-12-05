@@ -87,7 +87,9 @@ export function isPlaceholderSecret(lineText, file = '', nextLines = null) {
   if (DOC_FILE.test(file) || isNonProduction(file) || LOCAL_HOST.test(match)) return true;
   const creds = URI_CREDS.exec(match);
   // mysql://shiori:shiori@db: a password equal to the user name is a compose-file default.
-  return Boolean(creds && (FAKE_PASSWORD.test(creds[2]) || creds[2] === creds[1]));
+  // redis://:{REDIS_PASSWORD}@host, ${DB_PASS}, %(password)s, %s: filled in from settings, not written here.
+  const filledIn = (text) => /^(?:\$?\{[^}]*\}?|%(?:\([^)]*\))?s|\$\w+|<[^>]*>?)$/.test(text);
+  return Boolean(creds && (FAKE_PASSWORD.test(creds[2]) || creds[2] === creds[1] || filledIn(creds[2])));
 }
 
 /**
@@ -118,6 +120,8 @@ function classifySecret(finding, lineText, nextLines) {
   // 'password-with-at-least-32-characters' says what belongs there.
   if (/^\//.test(best) || /^[a-z][\w-]*(?:\.[a-z][\w-]*)+$/i.test(best)) return null;
   if (/(?:^|[-_ ])(?:with|least|characters|must|your)(?:$|[-_ ])/i.test(best)) return null;
+  // 'ME_CONFIG_BASICAUTH_PASSWORD' is the name of the environment variable that holds the secret.
+  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(best) && /[A-Z]{3}/.test(best)) return null;
   return { ...finding, ruleId: 'secret-possible', severity: 'medium', message: 'A secret-looking value is written directly in the code. If it is real, move it to an environment variable and rotate it.' };
 }
 import { checkHygiene } from './hygiene.js';

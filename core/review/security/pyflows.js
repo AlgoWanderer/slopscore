@@ -25,7 +25,7 @@ const make = (ruleId, severity, file, s, snippet, message) => ({ ruleId, categor
 
 /** The right-hand side of the last plain assignment to `name` before statement `k`. */
 function assignedBefore(stmts, k, name) {
-  const re = new RegExp(`^${name}\\s*=\\s*(.+)$`);
+  const re = new RegExp(`^${name}\\s*=\\s*([\\s\\S]+)$`);
   for (let i = k - 1; i >= 0; i--) {
     const m = re.exec(stmts[i].code);
     if (m) return { rhs: m[1], strings: stmts[i].strings, line: stmts[i].line };
@@ -62,9 +62,11 @@ function templateSource(stmts, k, taints, usesTemplateClass) {
     if (/^Template/.test(m[0]) && !usesTemplateClass) continue;
     const arg = callArgs(s.code, m.index + m[0].length - 1)[0] ?? '';
     if (!arg.trim() || ONLY_LITERAL.test(arg)) continue;
-    if (taints(arg, s.strings, s.line)) return 'critical';
     const name = /^\s*(\w+)\s*$/.exec(arg)?.[1];
     const source = name ? assignedBefore(stmts, k, name) : { rhs: arg, strings: s.strings };
+    // open(path).read() is a file's text, even when the request picked which file.
+    if (source && /^\s*open\s*\([\s\S]*\)\s*\.read\(\s*\)\s*$|\.read_text\(\s*\)\s*$/.test(source.rhs)) continue;
+    if (taints(arg, s.strings, s.line)) return 'critical';
     if (source && taints(source.rhs, source.strings, source.line ?? s.line)) return 'critical';
     if (source && FORMATTED.test(source.rhs)) worst = 'high';
   }
@@ -103,6 +105,7 @@ const ESCAPED = /\b(?:escape|html\.escape|markupsafe\.escape|jsonify|json\.dumps
 /** Request data formatted (%, .format, f-string, +) into a response body. */
 function reflected(s, taints, flask) {
   const bodies = [...s.code.matchAll(HTML_RESPONSE)].map((m) => callArgs(s.code, m.index + m[0].length - 1)[0] ?? '');
-  if (flask && /^return\s+/.test(s.code)) bodies.push(s.code.replace(/^return\s+/, '').split(/,\s*\d{3}\b/)[0]);
+  // A returned string: `return f"<p>{name}</p>"` or `return "<p>%s</p>" % name` (not send_file(...)).
+  if (flask && /^return\s+\(?\s*\$[SF]\d+/.test(s.code)) bodies.push(s.code.replace(/^return\s+/, '').split(/,\s*\d{3}\b/)[0]);
   return bodies.some((b) => /\$F\d+|%|\.format\s*\(|\+/.test(b) && !ESCAPED.test(b) && taints(b, s.strings, s.line));
 }

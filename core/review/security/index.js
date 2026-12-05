@@ -15,11 +15,11 @@ import { fixedSql } from './fixedSql.js';
 
 const JS_LIKE = /\.(?:c|m)?[jt]sx?$/i;
 
-/** Per Go package (folder): helpers in it that return only fixed SQL text, like an IN (?, ?) builder. */
+/** Per Go package (folder): helpers that return only fixed SQL text (an IN (?, ?) builder) and constants holding it. */
 function goFixedHelpers(sources) {
   const byDir = new Map();
   for (const { path, content } of sources) {
-    if (!/\.go$/i.test(path) || !/\bfunc\b/.test(content)) continue;
+    if (!/\.go$/i.test(path)) continue;
     const dir = path.replace(/[^/]*$/, '');
     const set = byDir.get(dir) ?? byDir.set(dir, new Set()).get(dir);
     for (const fn of fixedSql(statements(content, 'go'), 'go').functions) set.add(fn);

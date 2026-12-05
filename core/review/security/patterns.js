@@ -38,7 +38,8 @@ const KEY_FALLBACK = [
 const JS_SIGNING_KEY = [/\bsecret\s*:\s*(['"`])([^'"`$]+)\1/, /\bcookieParser\(\s*(['"`])([^'"`$]+)\1/, /\bjwt\.sign\([^,]+,\s*(['"`])([^'"`$]+)\1/];
 const JS_SESSION_USE = /express-session|cookie-session|cookieSession\(|\bsession\(\s*\{|jsonwebtoken/;
 // Values that announce they must be replaced are a setup step, not a key in use.
-const ANNOUNCED_PLACEHOLDER = /^(?:change|replace|your[-_ ]|<|xxx|todo|set[-_ ]?me|\*+$)/i;
+// "AAAAAAAAAAAAAAAAAAAA" (one character repeated) is a stand-in too, typically in a test config.
+const ANNOUNCED_PLACEHOLDER = /^(?:change|replace|your[-_ ]|<|xxx|todo|set[-_ ]?me|\*+$|(.)\1{7,}$)/i;
 // A repeated group made only of character classes, at least one of them repeated, so a string can
 // be split between the repeats in exponentially many ways: ([0-9]+)+, (\w+\s?)*, ([-.\w]*[a-z])*.
 // A fixed separator inside the group, as in (?:-[a-z0-9]+)* or (\s*,\s*)+, leaves one way and is safe.

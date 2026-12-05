@@ -15,7 +15,8 @@ export const RULES = Object.freeze({
   'secret-hardcoded': { title: 'Hard-coded secret', points: 12, cap: 30 },
   'secret-possible': { title: 'Possible hard-coded secret', points: 3, cap: 9 },
   'nosql-injection': { title: 'NoSQL injection', points: { critical: 10, high: 6, medium: 3, low: 1 }, cap: 25 },
-  'sql-injection': { title: 'SQL injection', points: { critical: 10, high: 6, medium: 3, low: 1 }, cap: 25 },
+  // medium = SQL glued from values with no sign of user data: a suspicion, so together they cost at most 9.
+  'sql-injection': { title: 'SQL injection', points: { critical: 10, high: 6, medium: 3, low: 1 }, cap: 25, severityCap: { medium: 9 } },
   'route-no-auth': { title: 'Route without a login check', points: 3, cap: 12 },
   'idor-suspect': { title: 'Possible access to other users’ data', points: 2, cap: 8 },
   'eval-call': { title: 'Runs strings as code', points: { critical: 10, high: 6, medium: 2, low: 1 }, cap: 20 },
@@ -140,8 +141,11 @@ export function scoreFindings(findings, { sourceLines }) {
     let pts = finding.points ?? (typeof rule.points === 'number' ? rule.points : (rule.points[finding.severity] ?? 0));
     if (cat.scaled) pts /= factor;
     const spent = ruleSpent.get(finding.ruleId) ?? 0;
-    pts = Math.max(0, Math.min(pts, rule.cap - spent, cat.max - cat.penalty));
+    const bySeverity = `${finding.ruleId}:${finding.severity}`;
+    const severityLeft = (rule.severityCap?.[finding.severity] ?? Infinity) - (ruleSpent.get(bySeverity) ?? 0);
+    pts = Math.max(0, Math.min(pts, rule.cap - spent, cat.max - cat.penalty, severityLeft));
     ruleSpent.set(finding.ruleId, spent + pts);
+    ruleSpent.set(bySeverity, (ruleSpent.get(bySeverity) ?? 0) + pts);
     cat.penalty += pts;
     cat.findings.push({ ...finding, title: rule.title, points: round1(pts) });
   }

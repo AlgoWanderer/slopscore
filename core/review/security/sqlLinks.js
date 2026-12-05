@@ -55,6 +55,29 @@ function callArgs(text, open) {
   return null;
 }
 
+/**
+ * The query line up to the end of the SQL argument: in `db.QueryRow("... WHERE "+condition, value)`
+ * the value after the comma is a bound parameter, not part of the SQL.
+ */
+function sqlPart(text) {
+  const start = text.search(/["'`]/);
+  if (start < 0) return text;
+  let depth = 0;
+  let quote = null;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+    else if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') {
+      if (--depth < 0) return text.slice(0, i);
+    } else if (ch === ',' && depth === 0) return text.slice(0, i);
+  }
+  return text;
+}
+
 function splitArgs(args) {
   const out = [];
   let depth = 0;
@@ -126,7 +149,7 @@ export function linkSqlToRequests(findings, sources, files) {
     if (!helper) continue;
     const params = helper.params.filter((p) => !RECEIVER_PARAMS.has(p));
     // Parameters the SQL is built from: named between the definition and the query.
-    const body = lines.slice(helper.line + 1, finding.line).join('\n');
+    const body = `${lines.slice(helper.line + 1, finding.line - 1).join('\n')}\n${sqlPart(lines[finding.line - 1] ?? '')}`;
     const used = new Set(params.filter((p) => wordIn(p, body)));
     if (!used.size) continue;
     const owner = className(lines, helper.line);

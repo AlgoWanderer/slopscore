@@ -56,13 +56,33 @@ function pathTaint(node, ctx, depth = 0) {
   return taintOf(node, ctx.vars, /^basename$/);
 }
 
+/**
+ * A request value checked against a whole-string pattern before use, with an early way out:
+ * `const name = req.params.name; if (!/^[0-9a-f]{16}$/.test(name)) return res.status(404)...`.
+ * A pattern anchored at both ends without "." or "/" cannot let ../ through.
+ */
+function allowListed(call, lines) {
+  const at = (call.loc?.start.line ?? 1) - 1;
+  const before = lines.slice(Math.max(0, at - 80), at).join('\n');
+  const SAFE = /^\/\^[^/\n.]*\$\/\w*$/;
+  const patterns = new Map([...before.matchAll(/(\w+)\s*=\s*(\/\^[^\n]*?\$\/\w*)\s*;?$/gm)].map((m) => [m[1], m[2]]));
+  for (const m of before.matchAll(/(?:const|let|var)\s+(\w+)\s*=\s*req\.(?:params|query|body)\.\w+/g)) {
+    const checks = before.matchAll(new RegExp(`!\\s*(\\/\\^[^\\n]*?\\$\\/\\w*|\\w+)\\.test\\(\\s*${m[1]}\\s*\\)\\s*\\)\\s*\\{?\\s*return\\b`, 'g'));
+    for (const c of checks) if (SAFE.test(patterns.get(c[1]) ?? c[1])) return true;
+    // A list of known names: `if (!files.includes(`${pkg}/${name}`)) return res.status(404)`.
+    const listed = new RegExp(`if\\s*\\([^\\n]*!\\s*[\\w.$]+(?:\\([^()]*\\))?\\.(?:includes|has)\\([^\\n]*\\b${m[1]}\\b[^\\n]*\\)\\s*\\{?\\s*return\\b`);
+    if (listed.test(before)) return true;
+  }
+  return false;
+}
+
 export function checkPath(call, ctx) {
   const name = memberPath(call.callee)?.join('.') ?? '';
   if (!FS_CALL.test(name)) return null;
   // res.sendFile(name, { root }) refuses paths that leave root.
   if (/sendFile$/.test(name) && call.arguments[1]?.type === 'ObjectExpression' && call.arguments[1].properties.some((p) => p.type === 'Property' && keyName(p.key, p.computed) === 'root')) return null;
   const part = pathTaint(call.arguments[0], ctx);
-  if (!part) return null;
+  if (!part || allowListed(call, ctx.lines)) return null;
   return finding('path-traversal', 'high', ctx.file, call, ctx.lines, `A file path is built from req.${part}. With ../ a user can reach any file the server can read; use path.basename or check the resolved path stays in its folder.`);
 }
 

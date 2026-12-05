@@ -57,6 +57,8 @@ export function looksGenerated(content, path = '') {
   if (THIRD_PARTY.test(path)) return true;
   const head = content.slice(0, 600);
   if (/@generated|auto-?generated|do not edit/i.test(head)) return true;
+  // Bundler output committed next to the source (webpack's runtime, or its "eval" devtool).
+  if (/webpackBootstrap|__webpack_require__|ATTENTION: An? "eval/.test(head)) return true;
   // A license banner means a copied-in library only inside asset folders; many projects
   // (Express among them) put the same banner on their own source files.
   const assets = /(?:^|\/)(?:public|static|assets|wwwroot|www)\//i.test(path);

@@ -9,6 +9,7 @@ import { callArgs, stringsIn } from './statements.js';
 // Calls that give back a number, a placeholder like "$3"/"?", or an escaped name.
 const SAFE_CALL = /\b(?:strconv\.(?:Itoa|FormatInt|FormatUint|Quote)|len|int|str\s*\(\s*len|\w*[pP]laceholders?\w*|\w*[bB]ind[vV]ars?|pq\.QuoteIdentifier|quote_ident|sql\.Identifier)\s*\(/g;
 const WORDS = new Set(['append', 'make', 'nil', 'true', 'false', 'None', 'True', 'False', 'len', 'range', 'if', 'else', 'for', 'in', 'and', 'or', 'not', 'string', 'any', 'interface']);
+const REQUEST_LIKE = /\b(?:request|req|r|c|ctx|context|params?|query|form|args|body|headers?|cookies?|input|os|environ|session|g|mux|chi)\b|(?:Get|Param|Params|Query|Form|FormValue|Header|Cookie|Value|Vars|URLParam|getenv)\s*\($/i;
 const FUNCTION = { go: /^func\s+(?:\([^)]*\)\s*)?(\w+)/, python: /^(?:async\s+)?def\s+(\w+)/ };
 
 /** Splits an expression at commas outside brackets. */
@@ -77,7 +78,8 @@ export function fixedSql(stmts, lang, shared = new Set()) {
       if (fixed.has(key) || key.startsWith('.') || given.has(key)) return fixed.has(key);
       // Not set in this function: a module-level name, or an imported CONSTANT the developers wrote.
       const name = key.slice(key.indexOf(':') + 1);
-      return given.has(`0:${name}`) ? fixed.has(`0:${name}`) : /^[A-Z][A-Z0-9_]{2,}$/.test(name);
+      // (shared: constants from other files of the Go package arrive as `0:name`.)
+      return given.has(`0:${name}`) || fixed.has(`0:${name}`) ? fixed.has(`0:${name}`) : /^[A-Z][A-Z0-9_]{2,}$/.test(name);
     };
     // A Python f-string is fixed only when its {} parts are.
     for (const m of expr.matchAll(/\$F(\d+)/g)) {
@@ -92,11 +94,20 @@ export function fixedSql(stmts, lang, shared = new Set()) {
       return /%[^d%]/.test(format.replace(/%%/g, '')) && !rest.every((a) => isFixed(a, strings, scope));
     });
     code = dropCalls(code.replace(/\$[SF]\d+/g, ' 0 '), SAFE_CALL);
+    // A call given only fixed values returns fixed text: db.dateSub(3, "HOUR"), db.upsert("id").
+    // Not calls that read the request or the environment, whatever their arguments: request.args.get("q").
+    code = dropCalls(code, /\b[A-Za-z_][\w.]*\s*\(/g, (m, src) => {
+      if (REQUEST_LIKE.test(m[0])) return true;
+      const args = callArgs(src, m.index + m[0].length - 1);
+      return args.length === 0 || !args.every((a) => /^[\s\d.+\-*/0]*$/.test(a));
+    });
     // strings.Join(list, " AND "), " AND ".join(list), and fixed helpers like e.buildCondition()
     code = code.replace(/\bstrings\.Join\s*\(\s*([\w.]+)\s*,\s*0\s*\)/g, (all, list) => (has(list) ? ' 0 ' : all));
     code = code.replace(/0\s*\.join\s*\(\s*([\w.]+)\s*\)/g, (all, list) => (has(list) ? ' 0 ' : all));
     code = code.replace(/\b([\w.]+)\(\s*\)/g, (all, fn) => (fixed.has(`${bare(fn).split('.').at(-1)}()`) ? ' 0 ' : all));
-    const names = code.replace(/\[\]\w+|\.\.\./g, ' ').match(/[A-Za-z_][\w.]*/g) ?? [];
+    // A lookup in a fixed table (propSelects[property]) gives one of its fixed values, or nothing.
+    code = code.replace(/\bmap\[\w+\]\w*|\[\]\w+/g, ' ').replace(/\b([\w.]+)\s*\[[^[\]]*\]/g, (all, table) => (has(table) ? ' 0 ' : all));
+    const names = code.replace(/\.\.\./g, ' ').match(/[A-Za-z_][\w.]*/g) ?? [];
     // Table names the ORM defines in code: Model.__tablename__, Model._meta.db_table.
     return names.every((n) => WORDS.has(n) || has(n) || /(?:__tablename__|_meta\.db_table|__table__\.name)$/.test(n));
   };
@@ -113,8 +124,18 @@ export function fixedSql(stmts, lang, shared = new Set()) {
       fn = def[1];
       scope = starts.length + 1;
       starts.push([s.line, scope]);
+    } else if (s.indent === 0 && scope !== 0) {
+      // Back at the top level, after a function: package or module code again.
+      fn = null;
+      scope = 0;
+      starts.push([s.line, 0]);
     }
     const value = (expr) => ({ expr, strings: s.strings, scope });
+    // Go `const ( postCols = "id, slug" ... )` blocks: each name holds its text.
+    if (/^(?:const|var)\s*\(/.test(code)) {
+      for (const c of code.matchAll(/(\w+)(?:\s+[\w.]+)?\s*=\s*(\$S\d+(?:\s*\+\s*\$S\d+)*)/g)) give(keyOf(c[1], scope), value(c[2]));
+      continue;
+    }
     const ret = /^return\s+(.+)$/.exec(code);
     if (ret && fn) {
       give(`${fn}()`, value(ret[1]));
@@ -128,7 +149,7 @@ export function fixedSql(stmts, lang, shared = new Set()) {
       give(keyOf(pyAppend[1], scope), value(pyAppend[3].replace(/^\[([\s\S]*)\]$/, '($1)')));
       continue;
     }
-    const m = /^(?:var\s+)?([\w.*]+(?:\[[^\]]*\])?(?:\s*,\s*[\w.*]+(?:\[[^\]]*\])?)*)\s*(?::=|\+=|=)(?!=)\s*([\s\S]+)$/.exec(code);
+    const m = /^(?:(?:var|const)\s+)?([\w.*]+(?:\[[^\]]*\])?(?:\s*,\s*[\w.*]+(?:\[[^\]]*\])?)*)\s*(?::=|\+=|=)(?!=)\s*([\s\S]+)$/.exec(code);
     if (!m) continue;
     const targets = m[1].split(',');
     const values = targets.length > 1 ? splitTop(m[2]) : [m[2]];
@@ -154,6 +175,7 @@ export function fixedSql(stmts, lang, shared = new Set()) {
     }
   }
   const check = (expr, strings, line) => isFixed(expr, strings, scopeAt(line));
-  check.functions = new Set([...fixed].filter((k) => k.endsWith('()') && given.has(k)));
+  // This file's fixed helpers and package-level names, for the other files of its package.
+  check.functions = new Set([...fixed].filter((k) => given.has(k) && (k.endsWith('()') || k.startsWith('0:'))));
   return check;
 }
