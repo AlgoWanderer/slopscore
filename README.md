@@ -53,8 +53,8 @@ Rule changes are checked against real repositories before they ship:
 | nestjs/nest (260k lines) | 97 Clean |
 | expressjs/express | 99 Clean |
 | sindresorhus/ky | 98 Clean |
-| pallets/flask | 92 Clean |
-| OWASP/NodeGoat (deliberately vulnerable) | 50 Sloppy |
+| pallets/flask | 96 Clean |
+| OWASP/NodeGoat (deliberately vulnerable) | 51 Sloppy |
 | appsecco/dvna (deliberately vulnerable) | 39 Pure slop |
 
 ### Detection benchmark
