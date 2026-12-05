@@ -70,6 +70,8 @@ It currently finds 66 of the 76 labelled vulnerabilities (87%); 4 of those only 
 
 It also checks the scores themselves: every deliberately vulnerable app should land under 70 and every clean repository at 90 or more. Currently 8 of 8 and 27 of 27 do, with 33 points between the highest vulnerable score and the lowest clean one. Against 12 repositories the rules were never tuned on, the five vulnerable apps scored 36 to 59 and the seven clean ones 92 to 98.
 
+Two more batches of real-world apps found where it still went wrong, and the rules were fixed against them, so these numbers are no longer held-out. Of 18 more vulnerable apps, 16 now score under 70. The two misses are go-test-bench, which routes every input through a dispatch table that static review cannot follow, and Checkmarx's c{api}tal, whose flaws are mostly about who may do what. Of 39 well-kept apps (Django, Flask, FastAPI, Go, Node), 22 score 90 or more and all but one score 70 or more; when these batches were first run, at least 12 of them were capped at 59 or below.
+
 ## How it works
 
 1. **Download.** The API fetches the repository from GitHub as one compressed archive and unpacks it in memory, with limits on size, file count and time. Nothing touches the disk.

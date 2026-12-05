@@ -22,12 +22,16 @@ with every lost point tied to a file and line.
   a helper becomes critical when a caller in any file passes request data in), routes (collected per file, resolved once all
   files are read), guards (login checks judged by their code, across files), idor. Python and Go:
   statements (line-based statement splitter), stringSql (SQL built by formatting, through text()/
-  sql.SQL()), python (SQL, shell, Flask/FastAPI routes), pyflows (eval/exec, pickle/yaml, SSRF,
-  subprocess shell=True, template injection), go (SQL, shell, template.HTML). Every language and
+  sql.SQL(), or a whole query from the request), fixedSql (names, helpers and Go package constants
+  that hold only fixed SQL text, so builders with placeholders are not flagged), python (SQL, shell,
+  Flask/FastAPI/Django/GraphQL handler parameters as request data via handlerParams), pyflows (eval/exec, pickle/yaml, SSRF,
+  subprocess shell=True, template injection, reflected XSS), go (SQL, shell, template.HTML);
+  secrets.findNamedSecrets checks Python/Go strings under secret names. Every language and
   template: patterns (weak password hashes, autoescape off, raw template output, readable cookies,
   unverified JWTs, signing keys and in-code fallbacks, Python XXE, ReDoS, Flask debug); passwords
   (repo-wide: password stored and nothing hashes). Tests in `core/test/security.test.js`,
-  `guards.test.js`, `python-go.test.js` and `patterns.test.js`.
+  `guards.test.js`, `python-go.test.js`, `pyflows-more.test.js` and `patterns.test.js`; false alarms
+  found on real apps are pinned in `realworld.test.js` and `realworld2.test.js`.
 - "Worth a look" (`isLead` in rubric.js): findings with no sign of user data (eval medium/low, xss low,
   redos low, pickle.load low, key fallbacks, mass assignment) are listed at 0 points. Add a rule there
   rather than shipping a noisy rule that costs points.
