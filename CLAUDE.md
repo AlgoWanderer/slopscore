@@ -8,7 +8,7 @@ with every lost point tied to a file and line.
   Never execute, install, import or build anything from a scanned repo.
 - Score honestly: judge measurable problems, never claim to detect AI-written code. No LLM in the score.
 - Every penalty must be explainable (rule, file, line, points). Calibrate rule changes against real repos
-  (NestJS ~97, Express ~99, ky ~98, Flask ~92, NodeGoat ~50, DVNA 39) before committing.
+  (NestJS ~97, Express ~99, ky ~98, Flask ~96, NodeGoat ~51, DVNA 39) and `npm run bench` before committing.
 - Files under ~300 lines. No secrets in the repo. Commits are authored by Arnav only, no co-author lines.
 - After `npm i -w <workspace>`, check that workspace's package.json actually lists the new dependency.
 
