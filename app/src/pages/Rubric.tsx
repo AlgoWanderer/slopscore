@@ -50,8 +50,9 @@ export default function Rubric() {
             the user. Only code from installed packages, which SlopScore cannot read, is judged by name.
           </li>
           <li>
-            Security checks go deepest for JavaScript and TypeScript. Python gets the SQL, shell and route checks, Go the SQL and shell checks, and other
-            languages only the leaked-secret check. A report says so when much of its code only got that check.
+            Security checks go deepest for JavaScript and TypeScript. Python gets the SQL, shell, SSRF, template-injection and route checks, Go the SQL,
+            shell and HTML-escaping checks, and every language gets the pattern checks (weak password hashes, signing keys in code, unverified JWTs,
+            readable cookies) plus the leaked-secret check. A report says so when much of its code only got those.
           </li>
         </ul>
       </section>

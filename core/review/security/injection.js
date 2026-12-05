@@ -121,6 +121,41 @@ function checkRedirect(call, ctx) {
   return finding('open-redirect', 'medium', ctx.file, call, ctx.lines, `Redirects to an address taken from req.${part}. Attackers can use your domain to send people to phishing sites; only allow known paths.`);
 }
 
+// HTTP clients whose first argument is the URL to fetch.
+const HTTP_CLIENT = /^(?:fetch|axios(?:\.(?:get|post|put|patch|delete|head|request))?|got(?:\.(?:get|post|put|patch|delete|head|stream))?|needle(?:\.(?:get|post|put|patch|delete|head|request))?|request(?:\.(?:get|post))?|superagent\.(?:get|post)|https?\.(?:get|request))$/;
+// A URL whose scheme and host are fixed text: request data can only reach its path or query.
+const FIXED_HOST = /^https?:\/\/[^/$]+\//i;
+
+/** The fixed text a URL expression starts with, following variables to their first value. */
+function leadingText(node, inits, depth = 0) {
+  if (!node || depth > 3) return '';
+  const s = stringValue(node);
+  if (s !== null) return s;
+  if (node.type === 'TemplateLiteral') return node.quasis[0]?.value.cooked ?? '';
+  if (node.type === 'BinaryExpression' && node.operator === '+') return leadingText(node.left, inits, depth + 1);
+  if (node.type === 'Identifier' && inits.has(node.name)) return leadingText(inits.get(node.name), inits, depth + 1);
+  return '';
+}
+
+function checkSsrf(call, ctx) {
+  const name = memberPath(call.callee)?.join('.') ?? '';
+  if (!HTTP_CLIENT.test(name)) return null;
+  const url = call.arguments[0];
+  if (!url || url.type === 'ObjectExpression' || FIXED_HOST.test(leadingText(url, ctx.inits))) return null;
+  const part = taintOf(url, ctx.vars);
+  if (!part) return null;
+  return finding('ssrf', 'high', ctx.file, call, ctx.lines, `The server fetches a URL built from req.${part}. A user can point it at internal services or cloud metadata; allow only known hosts.`);
+}
+
+/** `{ $where: \`this.a == ${x}\` }`: JavaScript for the database, glued together from values. */
+function builtWhere(node, ctx) {
+  if (node.type !== 'Property' || keyName(node.key, node.computed) !== '$where') return null;
+  const v = node.value;
+  const built = (v.type === 'TemplateLiteral' && v.expressions.length > 0) || (v.type === 'BinaryExpression' && v.operator === '+');
+  if (!built) return null;
+  return finding('nosql-injection', 'medium', ctx.file, node, ctx.lines, '$where runs JavaScript inside the database, and this code is glued together from values. If any of them comes from a user, they can run their own code there; use normal query operators.');
+}
+
 /** What the file imports from child_process, and whether it uses node-serialize. */
 function moduleUse(ast) {
   const childProcess = { modules: new Set(), functions: new Set() };
@@ -164,8 +199,13 @@ export function findInjections(file, parsed, lines, { vars, inits }) {
   const out = [];
   const seen = new Set();
   walk(parsed.ast, (node) => {
-    if (node.type !== 'CallExpression') return;
-    const found = checkSql(node, ctx) ?? checkNoSql(node, ctx) ?? checkShell(node, ctx) ?? checkDeserialize(node, ctx) ?? checkCodeEval(node, ctx) ?? checkXxe(node, ctx) ?? checkRedirect(node, ctx);
+    if (node.type !== 'CallExpression') {
+      const where = builtWhere(node, ctx);
+      // A tainted $where is reported at its query call, more precisely; this one only adds the rest.
+      if (where && !out.some((f) => f.ruleId === 'nosql-injection' && Math.abs(f.line - where.line) <= 3)) out.push(where);
+      return;
+    }
+    const found = checkSql(node, ctx) ?? checkNoSql(node, ctx) ?? checkShell(node, ctx) ?? checkDeserialize(node, ctx) ?? checkCodeEval(node, ctx) ?? checkXxe(node, ctx) ?? checkRedirect(node, ctx) ?? checkSsrf(node, ctx);
     if (found && !seen.has(`${found.ruleId}:${found.line}`)) {
       seen.add(`${found.ruleId}:${found.line}`);
       out.push(found);

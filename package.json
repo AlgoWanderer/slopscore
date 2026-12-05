@@ -16,7 +16,8 @@
     "dev:api": "npm run dev -w api",
     "dev:app": "npm run dev -w app",
     "build": "npm run build -w app",
-    "start": "npm start -w api"
+    "start": "npm start -w api",
+    "bench": "node bench/run.js"
   },
   "devDependencies": {
     "vitest": "^5.1.1"

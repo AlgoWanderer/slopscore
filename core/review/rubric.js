@@ -24,6 +24,14 @@ export const RULES = Object.freeze({
   'unsafe-deserialize': { title: 'Unsafe deserialization', points: { critical: 8, high: 5, medium: 3, low: 1 }, cap: 8 },
   xxe: { title: 'XML external entities (XXE)', points: { critical: 8, high: 5, medium: 2, low: 1 }, cap: 12 },
   'open-redirect': { title: 'Open redirect', points: 2, cap: 4 },
+  ssrf: { title: 'Server-side request forgery (SSRF)', points: { critical: 8, high: 6, medium: 3, low: 1 }, cap: 12 },
+  'template-injection': { title: 'Server-side template injection', points: { critical: 10, high: 6, medium: 3, low: 1 }, cap: 20 },
+  xss: { title: 'Cross-site scripting (XSS) risk', points: { critical: 8, high: 5, medium: 3, low: 1 }, cap: 9 },
+  'weak-password-hash': { title: 'Weak password hashing', points: 6, cap: 12 },
+  'jwt-unverified': { title: 'JWT accepted without a signature check', points: 8, cap: 8 },
+  'signing-key-hardcoded': { title: 'Hard-coded session or token key', points: 6, cap: 12 },
+  'insecure-cookie': { title: 'Cookie readable by scripts', points: 2, cap: 4 },
+  redos: { title: 'Regex that can hang (ReDoS)', points: 1, cap: 3 },
   // reliability
   'empty-catch': { title: 'Errors silently ignored', points: 2, cap: 12 },
   'swallowed-error': { title: 'Errors logged and forgotten', points: 1, cap: 6 },
@@ -53,7 +61,7 @@ export const RULES = Object.freeze({
 
 /** Which category each rule's findings land in (shown on the public "How scoring works" page). */
 export const RULES_BY_CATEGORY = Object.freeze({
-  security: ['secret-hardcoded', 'secret-possible', 'nosql-injection', 'sql-injection', 'eval-call', 'shell-injection', 'unsafe-deserialize', 'xxe', 'unsafe-html', 'open-redirect', 'route-no-auth', 'idor-suspect'],
+  security: ['secret-hardcoded', 'secret-possible', 'nosql-injection', 'sql-injection', 'eval-call', 'shell-injection', 'unsafe-deserialize', 'xxe', 'ssrf', 'template-injection', 'unsafe-html', 'xss', 'weak-password-hash', 'jwt-unverified', 'signing-key-hardcoded', 'insecure-cookie', 'redos', 'open-redirect', 'route-no-auth', 'idor-suspect'],
   reliability: ['empty-catch', 'swallowed-error', 'bare-except'],
   maintainability: ['duplication', 'huge-file', 'long-file', 'long-function', 'deep-nesting', 'todo-pile', 'debug-leftovers', 'ts-suppressed', 'any-overuse'],
   hygiene: ['env-committed', 'deps-committed', 'no-tests', 'no-gitignore', 'no-readme', 'thin-readme', 'no-lockfile', 'large-binary'],
@@ -82,7 +90,7 @@ export const GATES = Object.freeze([
   { serious: 2, max: 59 },
   { criticals: 1, max: 59 },
 ]);
-const EXPLOITABLE = new Set(['secret-hardcoded', 'nosql-injection', 'sql-injection', 'eval-call', 'shell-injection', 'xxe']);
+const EXPLOITABLE = new Set(['secret-hardcoded', 'nosql-injection', 'sql-injection', 'eval-call', 'shell-injection', 'xxe', 'ssrf', 'template-injection', 'jwt-unverified']);
 
 export const labelFor = (score) => LABELS.find((l) => score >= l.min);
 

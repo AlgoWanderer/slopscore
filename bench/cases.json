@@ -1,0 +1,124 @@
+{
+  "types": {
+    "sql-injection": ["sql-injection"],
+    "nosql-injection": ["nosql-injection"],
+    "shell-injection": ["shell-injection"],
+    "code-eval": ["eval-call"],
+    "deserialize": ["unsafe-deserialize"],
+    "xxe": ["xxe"],
+    "open-redirect": ["open-redirect"],
+    "ssrf": ["ssrf"],
+    "xss": ["xss", "unsafe-html", "template-autoescape-off"],
+    "template-injection": ["template-injection"],
+    "weak-password-storage": ["weak-password-hash", "plaintext-password"],
+    "weak-token": ["weak-token"],
+    "hardcoded-secret": ["secret-hardcoded", "secret-possible", "signing-key-hardcoded"],
+    "jwt-unverified": ["jwt-unverified"],
+    "insecure-cookie": ["insecure-cookie"],
+    "redos": ["redos"],
+    "idor": ["idor-suspect"],
+    "missing-access-check": ["route-no-auth", "admin-no-role-check"]
+  },
+  "vulnerable": [
+    {
+      "repo": "appsecco/dvna",
+      "commit": "9ba473add536f66ac9007966acb2a775dd31277a",
+      "labels": [
+        { "type": "sql-injection", "file": "core/appHandler.js", "lines": [10, 11] },
+        { "type": "shell-injection", "file": "core/appHandler.js", "lines": [39, 39] },
+        { "type": "idor", "file": "core/appHandler.js", "lines": [145, 149], "note": "edits the user whose id is in the body" },
+        { "type": "open-redirect", "file": "core/appHandler.js", "lines": [188, 188] },
+        { "type": "code-eval", "file": "core/appHandler.js", "lines": [197, 197], "note": "mathjs.eval of request data" },
+        { "type": "deserialize", "file": "core/appHandler.js", "lines": [218, 218] },
+        { "type": "xxe", "file": "core/appHandler.js", "lines": [235, 235] },
+        { "type": "xss", "file": "views/app/products.ejs", "lines": [20, 20], "note": "<%- of the search term" },
+        { "type": "weak-token", "file": "core/authHandler.js", "lines": [49, 49], "note": "reset token is md5(login)" },
+        { "type": "hardcoded-secret", "file": "server.js", "lines": [24, 24], "note": "session secret 'keyboard cat'" },
+        { "type": "missing-access-check", "file": "routes/app.js", "lines": [42, 42], "note": "users API checks login but not admin" }
+      ]
+    },
+    {
+      "repo": "OWASP/NodeGoat",
+      "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
+      "labels": [
+        { "type": "code-eval", "file": "app/routes/contributions.js", "lines": [32, 32] },
+        { "type": "code-eval", "file": "app/routes/contributions.js", "lines": [33, 33] },
+        { "type": "code-eval", "file": "app/routes/contributions.js", "lines": [34, 34] },
+        { "type": "nosql-injection", "file": "app/data/allocations-dao.js", "lines": [78, 78], "note": "$where with the threshold from the query string" },
+        { "type": "ssrf", "file": "app/routes/research.js", "lines": [15, 16] },
+        { "type": "open-redirect", "file": "app/routes/index.js", "lines": [72, 72] },
+        { "type": "xss", "file": "server.js", "lines": [135, 138], "note": "swig autoescape: false" },
+        { "type": "weak-password-storage", "file": "app/data/user-dao.js", "lines": [25, 25], "note": "password stored as sent" },
+        { "type": "hardcoded-secret", "file": "config/env/all.js", "lines": [8, 8] },
+        { "type": "redos", "file": "app/routes/profile.js", "lines": [59, 61] },
+        { "type": "idor", "file": "app/routes/allocations.js", "lines": [16, 23], "note": "user id from the URL" },
+        { "type": "missing-access-check", "file": "app/routes/index.js", "lines": [54, 55], "note": "benefits pages lack the admin check" }
+      ]
+    },
+    {
+      "repo": "anxolerd/dvpwa",
+      "commit": "4a8f4a43fafcc1b304f1b97d0f0a8dea755a7756",
+      "labels": [
+        { "type": "sql-injection", "file": "sqli/dao/student.py", "lines": [42, 45] },
+        { "type": "weak-password-storage", "file": "sqli/dao/user.py", "lines": [41, 41], "note": "unsalted md5" },
+        { "type": "xss", "file": "sqli/app.py", "lines": [34, 35], "note": "jinja2 autoescape=False" }
+      ]
+    },
+    {
+      "repo": "we45/Vulnerable-Flask-App",
+      "commit": "b6a4f97afd466e83e1f60781494252dec1c37039",
+      "labels": [
+        { "type": "hardcoded-secret", "file": "app/app.py", "lines": [26, 26] },
+        { "type": "hardcoded-secret", "file": "app/app.py", "lines": [28, 28] },
+        { "type": "jwt-unverified", "file": "app/app.py", "lines": [97, 97] },
+        { "type": "template-injection", "file": "app/app.py", "lines": [102, 114], "note": "request.url formatted into render_template_string" },
+        { "type": "weak-password-storage", "file": "app/app.py", "lines": [141, 141] },
+        { "type": "sql-injection", "file": "app/app.py", "lines": [264, 265] },
+        { "type": "template-injection", "file": "app/app.py", "lines": [272, 281], "note": "exception text formatted into render_template_string" },
+        { "type": "deserialize", "file": "app/app.py", "lines": [329, 329], "note": "yaml.load without a safe loader" }
+      ]
+    },
+    {
+      "repo": "0c34/govwa",
+      "commit": "4058f79f31eeb4a36d8f1e64bba1f0c899646e6f",
+      "labels": [
+        { "type": "sql-injection", "file": "vulnerability/sqli/function.go", "lines": [36, 41] },
+        { "type": "xss", "file": "vulnerability/xss/xss.go", "lines": [58, 60] },
+        { "type": "xss", "file": "vulnerability/xss/xss.go", "lines": [62, 64] },
+        { "type": "weak-password-storage", "file": "user/user.go", "lines": [88, 88], "note": "md5 password" },
+        { "type": "insecure-cookie", "file": "user/session/session.go", "lines": [31, 31] },
+        { "type": "insecure-cookie", "file": "user/session/session.go", "lines": [69, 69] }
+      ]
+    },
+    {
+      "repo": "adeyosemanputra/pygoat",
+      "commit": "2aa4cc14f251e4a780e94e200aed6b36a5b15c21",
+      "labels": [
+        { "type": "ssrf", "file": "dockerized_labs/ssrf_lab/app.py", "lines": [37, 37] },
+        { "type": "shell-injection", "file": "dockerized_labs/command_injection_lab/app.py", "lines": [29, 30] },
+        { "type": "code-eval", "file": "dockerized_labs/command_injection_lab/app.py", "lines": [49, 49] },
+        { "type": "sql-injection", "file": "dockerized_labs/sql_injection_lab/app.py", "lines": [57, 57] },
+        { "type": "deserialize", "file": "dockerized_labs/insec_des_lab/main.py", "lines": [40, 40] },
+        { "type": "xxe", "file": "dockerized_labs/xxe_lab/app.py", "lines": [57, 61] },
+        { "type": "weak-password-storage", "file": "dockerized_labs/crypto_failure_lab/app.py", "lines": [25, 25] },
+        { "type": "weak-password-storage", "file": "dockerized_labs/crypto_failure_lab/app.py", "lines": [38, 38] },
+        { "type": "xss", "file": "dockerized_labs/xss_lab/templates/lab1.html", "lines": [30, 30], "note": "|safe on the query" },
+        { "type": "xss", "file": "dockerized_labs/xss_lab/templates/lab2.html", "lines": [24, 24] }
+      ]
+    }
+  ],
+  "clean": [
+    { "repo": "nestjs/nest", "commit": "83d65dc57a82d81e640626e235bec280e2c791aa" },
+    { "repo": "expressjs/express", "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6" },
+    { "repo": "sindresorhus/ky", "commit": "3541888878c4d303a8bc2ad61815f4e048f55a5d" },
+    { "repo": "pallets/flask", "commit": "49943b5a94413a530761350f04e896f76e8d620e" },
+    { "repo": "gin-gonic/gin", "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8" },
+    { "repo": "go-gorm/gorm", "commit": "ead4e04ba7c6a49654649131e587133b1d9f3eca" },
+    { "repo": "coleifer/peewee", "commit": "f3b33461f3655c208cb0fbdddd550949ce0cd679" },
+    { "repo": "psf/requests", "commit": "76dfda3dbbe33933fa68700320ad889a3b97aa6a" },
+    { "repo": "gothinkster/node-express-realworld-example-app", "commit": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b" },
+    { "repo": "gothinkster/flask-realworld-example-app", "commit": "4b95fb2227dfeb5dd1a45d89b2bf48630b93fd28" },
+    { "repo": "hagopj13/node-express-boilerplate", "commit": "179ae84efec61b14206d0305d941daed6c6d07f9" },
+    { "repo": "fastapi/full-stack-fastapi-template", "commit": "856b271bf0a694ad4f927353a6bde1f379ef072b" }
+  ]
+}

@@ -1,5 +1,6 @@
 // Runs every check over an unpacked repository and scores it. Read-only: no repository code runs.
 import { findSecurityIssues } from './security/index.js';
+import { findPatternIssues } from './security/patterns.js';
 import { findKeysInText, KEY_FORMATS, entropy } from './security/secrets.js';
 import { languageOf, isOwnSource, isTestFile, isNonProduction, EXAMPLE, looksGenerated, VENDORED, LOCKFILE, MINIFIED } from './source.js';
 const QUOTED = /(['"`])((?:\\.|(?!\1).){4,})\1/g;
@@ -187,9 +188,15 @@ export function reviewRepo({ files, entries }, { dependencies } = {}) {
   const sourceLines = production.reduce((n, s) => n + s.content.split('\n').length, 0);
 
   const checked = Boolean(dependencies && !dependencies.limited);
-  const findings = [...securityFindings(sources), ...textSecretFindings(files), ...checkHygiene(entries, files)];
+  const findings = [...securityFindings(sources), ...textSecretFindings(files), ...findPatternIssues(files), ...checkHygiene(entries, files)];
   if (checked) findings.push(...dependencies.findings);
-  for (const s of production) findings.push(...checkQuality(s.path, s.content, languageOf(s.path)));
+  for (const s of production) {
+    // Two checks can flag the same line for the same rule (a data-flow check and a pattern); the
+    // first, from the security review, is the more specific one.
+    for (const q of checkQuality(s.path, s.content, languageOf(s.path))) {
+      if (!findings.some((f) => f.ruleId === q.ruleId && f.file === q.file && f.line === q.line)) findings.push(q);
+    }
+  }
 
   const dup = findDuplication(production);
   const dupPts = duplicationPoints(dup.ratio);

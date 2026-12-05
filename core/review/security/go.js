@@ -1,5 +1,5 @@
-// The Go security review: SQL built with fmt.Sprintf or + reaching a query, and shell commands
-// (sh -c) built from request data. Line-based (statements.js); routes are not checked for Go.
+// The Go security review: SQL built with fmt.Sprintf or + reaching a query, shell commands
+// (sh -c) built from request data, and values marked as trusted HTML (template.HTML). Line-based (statements.js); routes are not checked for Go.
 import { statements, callArgs, stringsIn } from './statements.js';
 import { builtSqlCalls, builtSqlFinding, requestTaint } from './stringSql.js';
 
@@ -8,6 +8,8 @@ const REQUEST = /\b\w+\.(?:URL\.Query\(\)|FormValue\(|PostFormValue\(|Form\.Get\
 // database/sql, sqlx and gorm calls that take SQL text.
 const SQL_SINK = /\.(?:Query|QueryRow|QueryContext|QueryRowContext|Exec|ExecContext|MustExec|Queryx|QueryRowx|Raw|Select|Get|NamedExec|Prepare|PrepareContext)\s*\(/g;
 const COMMAND = /\bexec\.Command(?:Context)?\s*\(/g;
+// Marks text as safe HTML/JS so html/template stops escaping it.
+const TRUSTED_TYPE = /\btemplate\.(?:HTML|JS|HTMLAttr|URL|CSS)\s*\(/g;
 const SHELL = /^(?:(?:\/usr)?\/bin\/)?(?:sh|bash|zsh|cmd(?:\.exe)?|powershell)$/i;
 
 /** Findings for one Go file. */
@@ -28,6 +30,13 @@ export function findGoIssues(file, content) {
       return viaShell && command.slice(2).some((a) => taints(a, s.strings));
     });
     if (shell) findings.push({ ruleId: 'shell-injection', category: 'security', severity: 'high', file, line: s.line, snippet: snippet(s.line), message: 'A shell command is built from request data. Characters like ; or && let a user run any command; run the program directly with exec.Command and separate arguments.' });
+    for (const m of s.code.matchAll(TRUSTED_TYPE)) {
+      const arg = callArgs(s.code, m.index + m[0].length - 1)[0] ?? '';
+      if (!arg.trim() || /^\s*\$S\d+\s*$/.test(arg)) continue;
+      const tainted = taints(arg, s.strings);
+      findings.push({ ruleId: 'xss', category: 'security', severity: tainted ? 'medium' : 'low', file, line: s.line, snippet: snippet(s.line), message: tainted ? 'Request data is marked as trusted HTML with template.HTML, so html/template will not escape it and it can carry a script (XSS).' : 'template.HTML turns off escaping for this value. If it can ever hold user text, it can carry a script (XSS).' });
+      break;
+    }
   }
   return findings;
 }

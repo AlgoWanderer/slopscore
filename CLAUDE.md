@@ -20,8 +20,13 @@ with every lost point tied to a file and line.
   (SQL, NoSQL, shell, deserialize, code eval, XXE, open redirect), routes (collected per file, resolved
   once all files are read), guards (login checks judged by their code, across files), idor. Python and
   Go: statements (line-based statement splitter), stringSql (SQL built by formatting), python (SQL,
-  shell, Flask/FastAPI routes), go (SQL, shell). Tests in `core/test/security.test.js`,
-  `guards.test.js` and `python-go.test.js`.
+  shell, Flask/FastAPI routes), pyflows (SSRF, subprocess shell=True, template injection), go (SQL,
+  shell, template.HTML). Every language and template: patterns (weak password hashes, autoescape off,
+  raw template output, readable cookies, unverified JWTs, signing keys, Python XXE, ReDoS). Tests in
+  `core/test/security.test.js`, `guards.test.js`, `python-go.test.js` and `patterns.test.js`.
+- `bench/` detection benchmark: `cases.json` labels known vulnerabilities (file, lines, type) in pinned
+  vulnerable apps and lists pinned clean repos; `run.js` reports found/missed per type and the clean
+  repos' scores against `baseline.json`. Run it before and after every rule change.
 - `api/` Express 5 + Mongoose; each scan runs in a worker thread (`reviewWorker.js` -> `work.js`).
   Scans expire after 24h (TTL); `RepoScore` (name/score/date, 90 days, default branch only) feeds
   `repoRoutes.js`: /api/repos, /api/leaderboard, /api/badge (SVG, `badge.js`), /api/og (PNG, `og.js`).
@@ -32,6 +37,7 @@ with every lost point tied to a file and line.
 - `npm test` (core + api), `npm run build`, `npm start` (API + built app on :3002)
 - `npm run dev:api` + `npm run dev:app` (Vite on :5174, proxies /api)
 - `node core/review/cli.js <github-url> [--json]` (set GITHUB_TOKEN for higher rate limits)
+- `GITHUB_TOKEN=$(gh auth token) npm run bench [-- --save]` (detection benchmark, ~40s)
 
 ## Stack
 Node 24, ESM, Express, MongoDB/Mongoose, React + Vite + TS + Tailwind, vitest. Windows + Git Bash.

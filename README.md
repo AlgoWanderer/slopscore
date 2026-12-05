@@ -57,13 +57,25 @@ Rule changes are checked against real repositories before they ship:
 | OWASP/NodeGoat (deliberately vulnerable) | 50 Sloppy |
 | appsecco/dvna (deliberately vulnerable) | 39 Pure slop |
 
+### Detection benchmark
+
+`bench/` measures how many real vulnerabilities SlopScore catches. Six deliberately vulnerable apps (DVNA, NodeGoat, dvpwa, Vulnerable-Flask-App, GoVWA, PyGoat) have their known vulnerabilities labelled by file, line and type in [`bench/cases.json`](bench/cases.json), and twelve clean, well-kept repositories show what each rule costs code that has none. Every repository is pinned to a commit.
+
+```bash
+GITHUB_TOKEN=$(gh auth token) npm run bench          # compare with bench/baseline.json
+GITHUB_TOKEN=$(gh auth token) npm run bench -- --save # make this run the new baseline
+```
+
+It currently finds 44 of the 50 labelled vulnerabilities (88%, up from 18). The ones it misses need an understanding of the app's intent: who may edit which record, which pages are admin-only, and passwords stored as sent.
+
 ## How it works
 
 1. **Download.** The API fetches the repository from GitHub as one compressed archive and unpacks it in memory, with limits on size, file count and time. Nothing touches the disk.
 2. **Review.** A worker thread runs the checks so a big repository never blocks the server:
-   - **Security** (JavaScript/TypeScript): parses every file into a syntax tree, tracks which values come from the HTTP request (`req.body`, `req.query`, …) and follows them into database queries, shell commands, `eval`, XML parsers and redirects. It maps Express routes and works out which ones sit behind a login check, including routers mounted behind auth in another file. Middleware counts as a login check by what its code does, wherever it is defined in the repository; only middleware from installed packages, which cannot be read, is judged by its name.
-   - **Security** (Python and Go): reads each file statement by statement. It flags SQL built by string formatting that reaches a query (critical when request data is visible in it) and request data reaching a shell. For Flask and FastAPI it also checks routes for a login check, following decorators, `before_request` hooks and FastAPI dependencies to the code that checks the user. Other languages only get the leaked-secret check, and a report says so when that covers a large share of the code.
+   - **Security** (JavaScript/TypeScript): parses every file into a syntax tree, tracks which values come from the HTTP request (`req.body`, `req.query`, …) and follows them into database queries, shell commands, `eval`, XML parsers, redirects and outgoing HTTP requests (SSRF). It maps Express routes and works out which ones sit behind a login check, including routers mounted behind auth in another file. Middleware counts as a login check by what its code does, wherever it is defined in the repository; only middleware from installed packages, which cannot be read, is judged by its name.
+   - **Security** (Python and Go): reads each file statement by statement. It flags SQL built by string formatting that reaches a query (critical when request data is visible in it), request data reaching a shell, an outgoing HTTP request (SSRF) or, in Python, a template's source (template injection). For Flask and FastAPI it also checks routes for a login check, following decorators, `before_request` hooks and FastAPI dependencies to the code that checks the user. Other languages only get the leaked-secret check, and a report says so when that covers a large share of the code.
    - **Secrets** in every language and config file: known key formats plus suspicious values stored under names like `password` or `apiKey`, with fake and placeholder values filtered out.
+   - **Patterns** in every language and in templates: passwords hashed with MD5 or SHA-1, template escaping turned off or bypassed (`<%- %>`, `|safe`, `template.HTML`), session cookies readable by scripts, JWTs decoded without a signature check, session and token keys written into the code, XML parsers that load external entities and regexes that can hang on crafted input (ReDoS).
    - **Quality**: empty catches, long functions, deep nesting and leftover debug prints for JS/TS; idioms like bare `except:` and `shell=True` for Python.
    - **Duplication**: hashes 8-line windows to find copy-pasted blocks.
    - **Dependencies**: production packages are checked against OSV.dev.

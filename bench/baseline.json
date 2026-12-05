@@ -1,0 +1,186 @@
+{
+  "vulnerable": {
+    "appsecco/dvna": {
+      "score": 39,
+      "found": 8,
+      "total": 11,
+      "findings": 16
+    },
+    "OWASP/NodeGoat": {
+      "score": 51,
+      "found": 9,
+      "total": 12,
+      "findings": 11
+    },
+    "anxolerd/dvpwa": {
+      "score": 83,
+      "found": 3,
+      "total": 3,
+      "findings": 4
+    },
+    "we45/Vulnerable-Flask-App": {
+      "score": 34,
+      "found": 8,
+      "total": 8,
+      "findings": 19
+    },
+    "0c34/govwa": {
+      "score": 72,
+      "found": 6,
+      "total": 6,
+      "findings": 10
+    },
+    "adeyosemanputra/pygoat": {
+      "score": 39,
+      "found": 10,
+      "total": 10,
+      "findings": 114
+    }
+  },
+  "clean": {
+    "nestjs/nest": {
+      "score": 97,
+      "security": 0,
+      "rules": {}
+    },
+    "expressjs/express": {
+      "score": 99,
+      "security": 0,
+      "rules": {}
+    },
+    "sindresorhus/ky": {
+      "score": 98,
+      "security": 0,
+      "rules": {}
+    },
+    "pallets/flask": {
+      "score": 92,
+      "security": 2,
+      "rules": {
+        "eval-call": 2
+      }
+    },
+    "gin-gonic/gin": {
+      "score": 99,
+      "security": 0,
+      "rules": {}
+    },
+    "go-gorm/gorm": {
+      "score": 99,
+      "security": 0,
+      "rules": {}
+    },
+    "coleifer/peewee": {
+      "score": 93,
+      "security": 1,
+      "rules": {
+        "unsafe-deserialize": 1
+      }
+    },
+    "psf/requests": {
+      "score": 97,
+      "security": 0,
+      "rules": {}
+    },
+    "gothinkster/node-express-realworld-example-app": {
+      "score": 81,
+      "security": 1,
+      "rules": {
+        "route-no-auth": 1
+      }
+    },
+    "gothinkster/flask-realworld-example-app": {
+      "score": 95,
+      "security": 3,
+      "rules": {
+        "route-no-auth": 3
+      }
+    },
+    "hagopj13/node-express-boilerplate": {
+      "score": 89,
+      "security": 0,
+      "rules": {}
+    },
+    "fastapi/full-stack-fastapi-template": {
+      "score": 84,
+      "security": 1,
+      "rules": {
+        "route-no-auth": 1
+      }
+    }
+  },
+  "byType": {
+    "sql-injection": {
+      "found": 5,
+      "total": 5
+    },
+    "shell-injection": {
+      "found": 2,
+      "total": 2
+    },
+    "idor": {
+      "found": 0,
+      "total": 2
+    },
+    "open-redirect": {
+      "found": 2,
+      "total": 2
+    },
+    "code-eval": {
+      "found": 5,
+      "total": 5
+    },
+    "deserialize": {
+      "found": 3,
+      "total": 3
+    },
+    "xxe": {
+      "found": 2,
+      "total": 2
+    },
+    "xss": {
+      "found": 7,
+      "total": 7
+    },
+    "weak-token": {
+      "found": 0,
+      "total": 1
+    },
+    "hardcoded-secret": {
+      "found": 4,
+      "total": 4
+    },
+    "missing-access-check": {
+      "found": 0,
+      "total": 2
+    },
+    "nosql-injection": {
+      "found": 1,
+      "total": 1
+    },
+    "ssrf": {
+      "found": 2,
+      "total": 2
+    },
+    "weak-password-storage": {
+      "found": 5,
+      "total": 6
+    },
+    "redos": {
+      "found": 1,
+      "total": 1
+    },
+    "jwt-unverified": {
+      "found": 1,
+      "total": 1
+    },
+    "template-injection": {
+      "found": 2,
+      "total": 2
+    },
+    "insecure-cookie": {
+      "found": 2,
+      "total": 2
+    }
+  }
+}

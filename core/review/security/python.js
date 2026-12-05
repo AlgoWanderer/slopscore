@@ -7,10 +7,11 @@ import { posix } from 'node:path';
 import { statements, callArgs, stringsIn } from './statements.js';
 import { builtSqlCalls, builtSqlFinding, requestTaint } from './stringSql.js';
 import { AUTH_NAME } from './guards.js';
+import { findPythonFlows } from './pyflows.js';
 import { isPublicPath, MUTATING } from './routes.js';
 
 // Request data in Flask, Django, FastAPI/Starlette and aiohttp handlers.
-const REQUEST = /\brequest\.(?:args|form|values|json|data|files|cookies|headers|GET|POST|FILES|COOKIES|query_params|path_params|match_info|query|body|get_json|post|stream)\b/;
+const REQUEST = /\brequest\.(?:args|form|values|json|data|files|cookies|headers|GET|POST|FILES|COOKIES|query_params|path_params|match_info|query|body|get_json|post|stream|url|full_path|referrer)\b/;
 const SQL_SINK = /\.(?:execute|executemany|executescript|mogrify|raw)\s*\(/g;
 const SHELL_SINK = /\bos\.(?:system|popen)\s*\(/g;
 // @app.route('/x'), @bp.post('/x'), @router.get('/x')
@@ -92,6 +93,7 @@ export function collectPython(file, content) {
     const shell = [...s.code.matchAll(SHELL_SINK)].some((m) => taints(callArgs(s.code, m.index + m[0].length - 1)[0] ?? '', s.strings));
     if (shell) findings.push({ ruleId: 'shell-injection', category: 'security', severity: 'high', file, line: s.line, snippet: snippet(s.line), message: 'A shell command is built from request data. Characters like ; or && let a user run any command; use subprocess.run with an argument list.' });
   }
+  findings.push(...findPythonFlows(file, content, stmts, taints, snippet));
 
   const functions = functionsOf(stmts, lines);
   const defs = new Map(functions.map((f) => [f.name, GUARD_BODY.test(f.body)]));

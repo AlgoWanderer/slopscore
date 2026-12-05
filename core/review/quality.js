@@ -153,8 +153,9 @@ function lineChecks(file, content, lang) {
             : f('eval-call', 'security', 'medium', file, line, 'eval()/exec() runs a string as code. If any part of it ever comes from a user, they can run anything. To read data, use ast.literal_eval or json.'),
         );
       }
-      if (/subprocess\.\w+\([^)]*shell\s*=\s*True/.test(text)) out.push(f('shell-injection', 'security', 'high', file, line, 'shell=True passes the command through a shell; any user input in it can run extra commands.'));
-      const deserialize = pythonDeserialize(text, next);
+      // Tests pickle and shell out on purpose, with their own data.
+      if (!test && /subprocess\.\w+\([^)]*shell\s*=\s*True/.test(text)) out.push(f('shell-injection', 'security', 'high', file, line, 'shell=True passes the command through a shell; any user input in it can run extra commands.'));
+      const deserialize = !test && pythonDeserialize(text, next);
       if (deserialize) out.push(f('unsafe-deserialize', 'security', deserialize.severity, file, line, deserialize.message));
       if (!test && /^\s*print\(/.test(text)) debug++;
     }
