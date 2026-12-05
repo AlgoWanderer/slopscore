@@ -10,6 +10,8 @@ export interface Finding {
   message: string;
   snippet?: string;
   points: number;
+  /** Shown for a reader to check, but costs nothing: no sign that user data reaches it. */
+  lead?: boolean;
 }
 
 export interface Category {

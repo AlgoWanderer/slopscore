@@ -1,6 +1,6 @@
-// Python checks that follow request data (or formatted text) into a risky call: server-side
-// request forgery, shell commands run through subprocess with shell=True, and server-side
-// template injection. Line-based, on the statements of statements.js; `taints` comes from
+// Python checks that follow request data (or formatted text) into a risky call: eval/exec,
+// pickle-style deserializers, server-side request forgery, shell commands run through subprocess
+// with shell=True, and server-side template injection. Line-based, on the statements of statements.js; `taints` comes from
 // requestTaint, so a variable counts as request data when any assignment to it uses some.
 import { callArgs, stringsIn } from './statements.js';
 
@@ -15,6 +15,11 @@ const IMPORTS_TEMPLATE = /^\s*from\s+(?:jinja2|django\.template)\s+import\s+[^\n
 // Text built by formatting: '...' % x, '...'.format(x), f'...{x}', or '...' + x.
 const FORMATTED = /\$S\d+\s*%|\.format\s*\(|\$F\d+|\$S\d+\s*\+\s*[\w(]|[\w)]\s*\+\s*\$S\d+/;
 const ONLY_LITERAL = /^\s*\$S\d+\s*$/;
+
+const CODE_EVAL = /(?<![.\w])(?:eval|exec)\s*\(/g;
+// Loaders that can run code hidden in the data: pickle, marshal, and yaml.load without a safe loader.
+const DESERIALIZE = /\b(?:pickle|cPickle|dill|marshal)\.loads?\s*\(|\byaml\.(?:load|load_all|unsafe_load)\s*\(/g;
+const SAFE_YAML = /Loader\s*=\s*(?:yaml\.)?(?:Safe|CSafe|Base)Loader/;
 
 const make = (ruleId, severity, file, s, snippet, message) => ({ ruleId, category: 'security', severity, file, line: s.line, snippet: snippet(s.line), message });
 
@@ -35,6 +40,9 @@ function ssrf(s, taints) {
     return taints(url, s.strings);
   });
 }
+
+/** True when a call matched by `re` gets request data as its first argument. */
+const firstArgTainted = (s, re, taints) => [...s.code.matchAll(re)].some((m) => taints(callArgs(s.code, m.index + m[0].length - 1)[0] ?? '', s.strings));
 
 function subprocessShell(s, taints) {
   return [...s.code.matchAll(SUBPROCESS)].some((m) => {
@@ -73,6 +81,8 @@ export function findPythonFlows(file, content, stmts, taints, snippet) {
   const usesTemplateClass = IMPORTS_TEMPLATE.test(content);
   stmts.forEach((s, k) => {
     if (ssrf(s, taints)) out.push(make('ssrf', 'high', file, s, snippet, 'The server fetches a URL taken from the request. A user can point it at internal services or cloud metadata; allow only known hosts.'));
+    if (!/^\s*(?:async\s+)?def\s/.test(s.code) && firstArgTainted(s, CODE_EVAL, taints)) out.push(make('eval-call', 'critical', file, s, snippet, 'eval()/exec() runs request data as code: anyone can run any code on the server.'));
+    if (!SAFE_YAML.test(s.code) && firstArgTainted(s, DESERIALIZE, taints)) out.push(make('unsafe-deserialize', 'critical', file, s, snippet, 'Request data is loaded with a deserializer that can run code hidden in it (pickle, marshal or yaml.load). Use JSON, or yaml.safe_load.'));
     if (subprocessShell(s, taints)) out.push(make('shell-injection', 'high', file, s, snippet, 'A command built from request data runs through the shell (shell=True). Characters like ; or && let a user run any command; pass an argument list without shell=True.'));
     const tpl = templateSource(stmts, k, taints, usesTemplateClass);
     if (tpl === 'critical') out.push(make('template-injection', 'critical', file, s, snippet, 'Request data becomes part of a template\'s source. Template syntax like {{ ... }} then runs on the server; pass user text as a template variable instead.'));

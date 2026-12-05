@@ -17,7 +17,11 @@
     "insecure-cookie": ["insecure-cookie"],
     "redos": ["redos"],
     "idor": ["idor-suspect"],
-    "missing-access-check": ["route-no-auth", "admin-no-role-check"]
+    "missing-access-check": ["route-no-auth", "admin-no-role-check"],
+    "path-traversal": ["path-traversal"],
+    "prototype-pollution": ["prototype-pollution"],
+    "mass-assignment": ["mass-assignment"],
+    "debug-mode": ["debug-mode"]
   },
   "vulnerable": [
     {
@@ -105,6 +109,44 @@
         { "type": "xss", "file": "dockerized_labs/xss_lab/templates/lab1.html", "lines": [30, 30], "note": "|safe on the query" },
         { "type": "xss", "file": "dockerized_labs/xss_lab/templates/lab2.html", "lines": [24, 24] }
       ]
+    },
+    {
+      "repo": "erev0s/VAmPI",
+      "commit": "f16052dce83f05847133ec98f01c5193a41de7d8",
+      "labels": [
+        { "type": "sql-injection", "file": "models/user_model.py", "lines": [72, 73] },
+        { "type": "hardcoded-secret", "file": "config.py", "lines": [13, 13], "note": "SECRET_KEY 'random' signs the JWTs" },
+        { "type": "redos", "file": "api_views/users.py", "lines": [144, 146] },
+        { "type": "debug-mode", "file": "app.py", "lines": [17, 17], "note": "debug=True exposes the Werkzeug console" },
+        { "type": "mass-assignment", "file": "api_views/users.py", "lines": [60, 66], "note": "users can make themselves admin" },
+        { "type": "idor", "file": "api_views/books.py", "lines": [50, 56], "note": "reads any user's book secret" },
+        { "type": "idor", "file": "api_views/users.py", "lines": [186, 190], "note": "changes another user's password" },
+        { "type": "weak-password-storage", "file": "models/user_model.py", "lines": [24, 24], "note": "password stored as sent" }
+      ]
+    },
+    {
+      "repo": "cr0hn/vulnerable-node",
+      "commit": "d68f2a3c9277ece2c2feb9976052033bdecd7fbe",
+      "labels": [
+        { "type": "sql-injection", "file": "model/db.js", "lines": [13, 14], "note": "login SQL built from parameters" },
+        { "type": "sql-injection", "file": "model/db.js", "lines": [24, 26] },
+        { "type": "sql-injection", "file": "model/db.js", "lines": [100, 100], "note": "ORDER BY ${sort}" },
+        { "type": "hardcoded-secret", "file": "config.js", "lines": [9, 9], "note": "session secret fallback" },
+        { "type": "hardcoded-secret", "file": "config.js", "lines": [16, 16], "note": "JWT secret fallback" },
+        { "type": "path-traversal", "file": "routes/extras.js", "lines": [15, 17] },
+        { "type": "shell-injection", "file": "routes/extras.js", "lines": [33, 33] },
+        { "type": "nosql-injection", "file": "routes/shop.js", "lines": [40, 41] },
+        { "type": "nosql-injection", "file": "routes/shop.js", "lines": [57, 58] },
+        { "type": "ssrf", "file": "routes/tools.js", "lines": [21, 21] },
+        { "type": "redos", "file": "routes/tools.js", "lines": [44, 45], "note": "regex from the request" },
+        { "type": "prototype-pollution", "file": "routes/account.js", "lines": [45, 45], "note": "merge(prefs, req.body)" },
+        { "type": "xss", "file": "views/products.ejs", "lines": [14, 14] },
+        { "type": "xss", "file": "views/product_detail.ejs", "lines": [71, 71] },
+        { "type": "idor", "file": "routes/orders.js", "lines": [66, 68] },
+        { "type": "idor", "file": "routes/api/v1.js", "lines": [40, 43] },
+        { "type": "open-redirect", "file": "routes/auth.js", "lines": [34, 35] },
+        { "type": "mass-assignment", "file": "routes/account.js", "lines": [30, 30], "note": "whole body copied onto the user row" }
+      ]
     }
   ],
   "clean": [
@@ -119,6 +161,21 @@
     { "repo": "gothinkster/node-express-realworld-example-app", "commit": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b" },
     { "repo": "gothinkster/flask-realworld-example-app", "commit": "4b95fb2227dfeb5dd1a45d89b2bf48630b93fd28" },
     { "repo": "hagopj13/node-express-boilerplate", "commit": "179ae84efec61b14206d0305d941daed6c6d07f9" },
-    { "repo": "fastapi/full-stack-fastapi-template", "commit": "856b271bf0a694ad4f927353a6bde1f379ef072b" }
+    { "repo": "fastapi/full-stack-fastapi-template", "commit": "856b271bf0a694ad4f927353a6bde1f379ef072b" },
+    { "repo": "fastify/fastify", "commit": "34402707b7743e11e58de0c05f03b455ae7cee41" },
+    { "repo": "koajs/koa", "commit": "2862e789fc20232aa7ee30a4c99a71862cc8f580" },
+    { "repo": "axios/axios", "commit": "1ac7a189c416c7ce37a3d876e3c04c20dcc79627" },
+    { "repo": "sindresorhus/got", "commit": "c196ad006b5c5c21717bafb93a384e68d2f33998" },
+    { "repo": "sahat/hackathon-starter", "commit": "11c0106fea0f2fb886cdc314802d812cfaa1819c" },
+    { "repo": "jaredhanson/passport", "commit": "217018dbc46dcd4118dd6f2c60c8d97010c587f8" },
+    { "repo": "encode/starlette", "commit": "3b1f01ec1e1900837158b08651377a41d25e9817" },
+    { "repo": "pallets/werkzeug", "commit": "0f43c6ebd426039e4b99ec22535c2c8a2ec2f69f" },
+    { "repo": "pallets/jinja", "commit": "5ef70112a1ff19c05324ff889dd30405b1002044" },
+    { "repo": "miguelgrinberg/microblog", "commit": "a975ef64864354867c88e0ed3a17ba7d17dca752" },
+    { "repo": "fastapi/sqlmodel", "commit": "e5a260f87a657310586d2c1bb2942ed7dcd614e6" },
+    { "repo": "labstack/echo", "commit": "59aacddc4a13904b8a80a76f1ec838c495b5feca" },
+    { "repo": "go-chi/chi", "commit": "c64ed7d6635f33a8b2feaff7dcfa55677023ac7d" },
+    { "repo": "gofiber/fiber", "commit": "55f3db4051f333b72d83db7f2e8f7ece70fc3fd4" },
+    { "repo": "gothinkster/golang-gin-realworld-example-app", "commit": "de2be2ab883217c609a22b3872f200d9fad9cfb9" }
   ]
 }

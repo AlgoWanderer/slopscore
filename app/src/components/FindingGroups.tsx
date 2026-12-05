@@ -56,7 +56,7 @@ function RuleGroup({ group, scan }: { group: Group; scan: Scan }) {
         <span className="font-medium">
           {group.title} <span className="text-sm font-normal text-stone-500">×{group.findings.length}</span>
         </span>
-        <span className="shrink-0 font-mono text-sm tabular-nums text-stone-600 dark:text-stone-400">{group.points > 0 ? `−${fmt(group.points)}` : 'capped'}</span>
+        <span className="shrink-0 font-mono text-sm tabular-nums text-stone-600 dark:text-stone-400">{group.points > 0 ? `−${fmt(group.points)}` : group.findings.every((f) => f.lead) ? 'worth a look' : 'capped'}</span>
       </div>
       <ul className="divide-y divide-stone-100 dark:divide-stone-800">
         {shown.map((f, i) => (
@@ -67,8 +67,11 @@ function RuleGroup({ group, scan }: { group: Group; scan: Scan }) {
                 {f.file}
                 {f.line > 1 && `:${f.line}`}
               </a>
-              <span className="ml-auto font-mono text-xs text-stone-500" title={f.points > 0 ? undefined : 'This rule already reached its maximum penalty'}>
-                {f.points > 0 ? `−${fmt(f.points)}` : 'capped'}
+              <span
+                className="ml-auto font-mono text-xs text-stone-500"
+                title={f.points > 0 ? undefined : f.lead ? 'Shown for you to check. Costs no points: nothing shows user data reaching it.' : 'This rule already reached its maximum penalty'}
+              >
+                {f.points > 0 ? `−${fmt(f.points)}` : f.lead ? 'worth a look' : 'capped'}
               </span>
             </div>
             <p className="text-stone-700 dark:text-stone-300">{f.message}</p>

@@ -2,6 +2,7 @@
 // JS/TS get AST checks; every language gets line-based checks.
 import { walk, isFunction } from './ast.js';
 import { parseSource, isTestFile } from './source.js';
+import { statements } from './security/statements.js';
 
 const LONG_FILE = 500;
 const HUGE_FILE = 1000;
@@ -131,6 +132,13 @@ function lineChecks(file, content, lang) {
   let debug = 0;
   let tsSuppress = 0;
   let anyCount = 0;
+  // Python lines whose code (not a docstring, comment or string) calls eval/exec; `def exec(self)` defines a method.
+  const evalLines = new Set();
+  if (lang === 'Python') {
+    for (const s of statements(content, 'python')) {
+      if (/(?<![\w.])(?:eval|exec)\s*\(/.test(s.code) && !/^\s*(?:async\s+)?def\s/.test(s.code)) evalLines.add(s.line);
+    }
+  }
   lines.forEach((text, i) => {
     const line = i + 1;
     if (/\b(?:TODO|FIXME|HACK|XXX)\b/.test(text)) todos++;
@@ -146,7 +154,7 @@ function lineChecks(file, content, lang) {
       }
       // exec(compile(<syntax tree>)) runs code the program parsed itself, not a string.
       const compiledTree = /(?:eval|exec)\s*\(\s*compile\s*\(\s*ast\./.test(text);
-      if (!test && !compiledTree && /(?<![\w.])(?:eval|exec)\s*\(/.test(text) && !/^\s*#/.test(text)) {
+      if (!test && !compiledTree && evalLines.has(line)) {
         out.push(
           PY_USER_INPUT.test(text)
             ? f('eval-call', 'security', 'critical', file, line, 'eval()/exec() runs user input as code: anyone can run any code.')

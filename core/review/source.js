@@ -41,7 +41,7 @@ export function isOwnSource(path) {
 export const isTestFile = (path) => /(?:^|\/)(?:__tests__|tests?|spec|specs|e2e|integration|cypress|playwright)\/|[._-](?:test|spec)\.[a-z]+$|(?:^|\/)test_[^/]+\.py$|_test\.(?:go|py)$/i.test(path);
 
 /** Example, demo and documentation code: not what ships, so only real leaked secrets count there. */
-export const EXAMPLE = /(?:^|\/)(?:examples?|demos?|samples?|fixtures?|__fixtures__|testdata|test-data|corpus|docs?|benchmarks?|playground|__mocks__)\//i;
+export const EXAMPLE = /(?:^|\/)(?:examples?|demos?|samples?|fixtures?|__fixtures__|testdata|test-data|corpus|docs?|docs_src|benchmarks?|playground|__mocks__)\//i;
 export const isNonProduction = (path) => isTestFile(path) || EXAMPLE.test(path);
 
 /** Well-known third-party libraries that projects copy into their own folders. */

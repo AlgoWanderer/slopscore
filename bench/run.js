@@ -8,7 +8,6 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fetchRepo } from '../core/review/fetchRepo.js';
 import { reviewRepo } from '../core/review/review.js';
-import { auditDependencies } from '../core/review/osv.js';
 
 const here = new URL('.', import.meta.url);
 const cases = JSON.parse(readFileSync(new URL('cases.json', here), 'utf8'));
@@ -18,10 +17,13 @@ const args = process.argv.slice(2);
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null;
 const LINE_SLACK = 2;
 
+// Scores here leave out the dependency check: it asks OSV over the network, and a slow or refused
+// answer swung a score by 10 points between runs. The benchmark measures what the code review finds.
 async function scan({ repo, commit }) {
-  const fetched = await fetchRepo(`https://github.com/${repo}/tree/${commit}`);
-  const dependencies = await auditDependencies(fetched.files);
-  const report = reviewRepo(fetched, { dependencies });
+  const url = `https://github.com/${repo}/tree/${commit}`;
+  // Big downloads sometimes fail on the first try; one retry keeps a run complete.
+  const fetched = await fetchRepo(url).catch(() => fetchRepo(url));
+  const report = reviewRepo(fetched);
   const security = report.categories.find((c) => c.key === 'security' || /secur/i.test(c.name))?.findings ?? [];
   return { score: report.score, security };
 }
@@ -65,16 +67,22 @@ for (const [i, app] of vulnerable.entries()) {
     continue;
   }
   let found = 0;
+  let leadOnly = 0;
   for (const label of app.labels) {
-    const hit = r.security.find((f) => matches(label, f));
-    const t = (results.byType[label.type] ??= { found: 0, total: 0 });
+    const hits = r.security.filter((f) => matches(label, f));
+    const t = (results.byType[label.type] ??= { found: 0, total: 0, leadOnly: 0 });
     t.total++;
-    if (hit) {
+    if (hits.length) {
       found++;
       t.found++;
+      // Found only by "worth a look" findings, which cost no points.
+      if (hits.every((f) => f.lead)) {
+        leadOnly++;
+        t.leadOnly = (t.leadOnly ?? 0) + 1;
+      }
     } else missed.push(`${app.repo} ${label.type} ${label.file}:${label.lines.join('-')}${label.note ? `  (${label.note})` : ''}`);
   }
-  results.vulnerable[app.repo] = { score: r.score, found, total: app.labels.length, findings: r.security.length };
+  results.vulnerable[app.repo] = { score: r.score, found, leadOnly, total: app.labels.length, findings: r.security.length };
 }
 for (const [i, c] of clean.entries()) {
   const r = cleanResults[i];
@@ -93,14 +101,18 @@ const delta = (now, before) => (before === undefined || before === now ? '' : ` 
 console.log('\nDETECTION BY TYPE');
 let found = 0;
 let total = 0;
+let leads = 0;
+// "lead only": found, but only by "worth a look" findings that cost no points.
+const leadNote = (n) => (n ? `  (${n} lead only)` : '');
 for (const [type, t] of Object.entries(results.byType).sort((a, b) => a[1].found / a[1].total - b[1].found / b[1].total)) {
   found += t.found;
   total += t.total;
+  leads += t.leadOnly ?? 0;
   const before = baseline?.byType?.[type];
-  console.log(`  ${type.padEnd(24)} ${`${t.found}/${t.total}`.padEnd(6)} ${pct(t.found, t.total).padEnd(5)}${before ? delta(`${t.found}/${t.total}`, `${before.found}/${before.total}`) : ''}`);
+  console.log(`  ${type.padEnd(24)} ${`${t.found}/${t.total}`.padEnd(6)} ${pct(t.found, t.total).padEnd(5)}${before ? delta(`${t.found}/${t.total}`, `${before.found}/${before.total}`) : ''}${leadNote(t.leadOnly)}`);
 }
 const beforeAll = baseline ? Object.values(baseline.byType).reduce((s, t) => [s[0] + t.found, s[1] + t.total], [0, 0]) : null;
-console.log(`  ${'ALL'.padEnd(24)} ${`${found}/${total}`.padEnd(6)} ${pct(found, total)}${beforeAll ? delta(`${found}/${total}`, `${beforeAll[0]}/${beforeAll[1]}`) : ''}`);
+console.log(`  ${'ALL'.padEnd(24)} ${`${found}/${total}`.padEnd(6)} ${pct(found, total)}${beforeAll ? delta(`${found}/${total}`, `${beforeAll[0]}/${beforeAll[1]}`) : ''}${leadNote(leads)}`);
 
 console.log('\nVULNERABLE APPS (lower is right)');
 for (const [repo, r] of Object.entries(results.vulnerable)) {
@@ -119,7 +131,11 @@ console.log(`\nMISSED (${missed.length})`);
 for (const m of missed) console.log(`  ${m}`);
 console.log(`\n${Math.round((Date.now() - t0) / 1000)}s`);
 
-if (args.includes('--save')) {
+const failed = [...Object.values(results.vulnerable), ...Object.values(results.clean)].filter((r) => r.error).length;
+if (args.includes('--save') && failed) {
+  console.log(`Not saved: ${failed} repositories failed to scan, so this run is incomplete.`);
+  process.exitCode = 1;
+} else if (args.includes('--save')) {
   writeFileSync(baselineUrl, `${JSON.stringify(results, null, 2)}\n`);
   console.log('Saved bench/baseline.json');
 }

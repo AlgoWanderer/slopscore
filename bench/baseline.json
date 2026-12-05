@@ -3,38 +3,58 @@
     "appsecco/dvna": {
       "score": 39,
       "found": 8,
+      "leadOnly": 0,
       "total": 11,
       "findings": 16
     },
     "OWASP/NodeGoat": {
       "score": 51,
-      "found": 9,
+      "found": 10,
+      "leadOnly": 1,
       "total": 12,
-      "findings": 11
+      "findings": 12
     },
     "anxolerd/dvpwa": {
       "score": 83,
       "found": 3,
+      "leadOnly": 0,
       "total": 3,
       "findings": 4
     },
     "we45/Vulnerable-Flask-App": {
-      "score": 34,
+      "score": 44,
       "found": 8,
+      "leadOnly": 0,
       "total": 8,
-      "findings": 19
+      "findings": 20
     },
     "0c34/govwa": {
       "score": 72,
       "found": 6,
+      "leadOnly": 0,
       "total": 6,
       "findings": 10
     },
     "adeyosemanputra/pygoat": {
       "score": 39,
       "found": 10,
+      "leadOnly": 0,
       "total": 10,
-      "findings": 114
+      "findings": 132
+    },
+    "erev0s/VAmPI": {
+      "score": 72,
+      "found": 5,
+      "leadOnly": 1,
+      "total": 8,
+      "findings": 6
+    },
+    "cr0hn/vulnerable-node": {
+      "score": 39,
+      "found": 16,
+      "leadOnly": 2,
+      "total": 18,
+      "findings": 45
     }
   },
   "clean": {
@@ -54,7 +74,7 @@
       "rules": {}
     },
     "pallets/flask": {
-      "score": 92,
+      "score": 96,
       "security": 2,
       "rules": {
         "eval-call": 2
@@ -83,23 +103,27 @@
       "rules": {}
     },
     "gothinkster/node-express-realworld-example-app": {
-      "score": 81,
-      "security": 1,
+      "score": 91,
+      "security": 3,
       "rules": {
-        "route-no-auth": 1
+        "route-no-auth": 1,
+        "signing-key-hardcoded": 2
       }
     },
     "gothinkster/flask-realworld-example-app": {
       "score": 95,
-      "security": 3,
+      "security": 4,
       "rules": {
-        "route-no-auth": 3
+        "route-no-auth": 3,
+        "signing-key-hardcoded": 1
       }
     },
     "hagopj13/node-express-boilerplate": {
-      "score": 89,
-      "security": 0,
-      "rules": {}
+      "score": 99,
+      "security": 3,
+      "rules": {
+        "mass-assignment": 3
+      }
     },
     "fastapi/full-stack-fastapi-template": {
       "score": 84,
@@ -107,80 +131,201 @@
       "rules": {
         "route-no-auth": 1
       }
+    },
+    "fastify/fastify": {
+      "score": 96,
+      "security": 0,
+      "rules": {}
+    },
+    "koajs/koa": {
+      "score": 99,
+      "security": 0,
+      "rules": {}
+    },
+    "axios/axios": {
+      "score": 97,
+      "security": 0,
+      "rules": {}
+    },
+    "sindresorhus/got": {
+      "score": 97,
+      "security": 0,
+      "rules": {}
+    },
+    "sahat/hackathon-starter": {
+      "score": 92,
+      "security": 0,
+      "rules": {}
+    },
+    "jaredhanson/passport": {
+      "score": 98,
+      "security": 0,
+      "rules": {}
+    },
+    "encode/starlette": {
+      "score": 95,
+      "security": 0,
+      "rules": {}
+    },
+    "pallets/werkzeug": {
+      "score": 89,
+      "security": 3,
+      "rules": {
+        "unsafe-html": 1,
+        "eval-call": 2
+      }
+    },
+    "pallets/jinja": {
+      "score": 89,
+      "security": 3,
+      "rules": {
+        "eval-call": 2,
+        "unsafe-deserialize": 1
+      }
+    },
+    "miguelgrinberg/microblog": {
+      "score": 94,
+      "security": 1,
+      "rules": {
+        "route-no-auth": 1
+      }
+    },
+    "fastapi/sqlmodel": {
+      "score": 98,
+      "security": 0,
+      "rules": {}
+    },
+    "labstack/echo": {
+      "score": 99,
+      "security": 0,
+      "rules": {}
+    },
+    "go-chi/chi": {
+      "score": 99,
+      "security": 0,
+      "rules": {}
+    },
+    "gofiber/fiber": {
+      "score": 99,
+      "security": 0,
+      "rules": {}
+    },
+    "gothinkster/golang-gin-realworld-example-app": {
+      "score": 100,
+      "security": 0,
+      "rules": {}
     }
   },
   "byType": {
     "sql-injection": {
-      "found": 5,
-      "total": 5
+      "found": 9,
+      "total": 9,
+      "leadOnly": 0
     },
     "shell-injection": {
-      "found": 2,
-      "total": 2
+      "found": 3,
+      "total": 3,
+      "leadOnly": 0
     },
     "idor": {
       "found": 0,
-      "total": 2
+      "total": 6,
+      "leadOnly": 0
     },
     "open-redirect": {
-      "found": 2,
-      "total": 2
+      "found": 3,
+      "total": 3,
+      "leadOnly": 0
     },
     "code-eval": {
       "found": 5,
-      "total": 5
+      "total": 5,
+      "leadOnly": 0
     },
     "deserialize": {
       "found": 3,
-      "total": 3
+      "total": 3,
+      "leadOnly": 0
     },
     "xxe": {
       "found": 2,
-      "total": 2
+      "total": 2,
+      "leadOnly": 0
     },
     "xss": {
-      "found": 7,
-      "total": 7
+      "found": 9,
+      "total": 9,
+      "leadOnly": 1
     },
     "weak-token": {
       "found": 0,
-      "total": 1
+      "total": 1,
+      "leadOnly": 0
     },
     "hardcoded-secret": {
-      "found": 4,
-      "total": 4
+      "found": 7,
+      "total": 7,
+      "leadOnly": 0
     },
     "missing-access-check": {
       "found": 0,
-      "total": 2
+      "total": 2,
+      "leadOnly": 0
     },
     "nosql-injection": {
-      "found": 1,
-      "total": 1
+      "found": 3,
+      "total": 3,
+      "leadOnly": 0
     },
     "ssrf": {
-      "found": 2,
-      "total": 2
+      "found": 3,
+      "total": 3,
+      "leadOnly": 0
     },
     "weak-password-storage": {
-      "found": 5,
-      "total": 6
+      "found": 7,
+      "total": 7,
+      "leadOnly": 0
     },
     "redos": {
-      "found": 1,
-      "total": 1
+      "found": 3,
+      "total": 3,
+      "leadOnly": 2
     },
     "jwt-unverified": {
       "found": 1,
-      "total": 1
+      "total": 1,
+      "leadOnly": 0
     },
     "template-injection": {
       "found": 2,
-      "total": 2
+      "total": 2,
+      "leadOnly": 0
     },
     "insecure-cookie": {
       "found": 2,
-      "total": 2
+      "total": 2,
+      "leadOnly": 0
+    },
+    "debug-mode": {
+      "found": 1,
+      "total": 1,
+      "leadOnly": 0
+    },
+    "mass-assignment": {
+      "found": 1,
+      "total": 2,
+      "leadOnly": 1
+    },
+    "path-traversal": {
+      "found": 1,
+      "total": 1,
+      "leadOnly": 0
+    },
+    "prototype-pollution": {
+      "found": 1,
+      "total": 1,
+      "leadOnly": 0
     }
   }
 }

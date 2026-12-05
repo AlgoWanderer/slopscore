@@ -9,7 +9,8 @@ const uriMessage = 'Connection string with a password in it. Move it to an envir
 /** Formats real credentials are issued in. `kind` names the environment variable it belongs in. */
 export const KEY_FORMATS = Object.freeze([
   { kind: 'AWS_ACCESS_KEY_ID', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/, message: keyMessage('AWS access key') },
-  { kind: 'STRIPE_SECRET_KEY', re: /\b[rs]k_(?:live|test)_[0-9A-Za-z]{10,}/, message: keyMessage('Stripe key') },
+  // Test-mode keys (sk_test_) cannot move money and appear in Stripe's own docs; only live keys count.
+  { kind: 'STRIPE_SECRET_KEY', re: /\b[rs]k_live_[0-9A-Za-z]{10,}/, message: keyMessage('Stripe key') },
   { kind: 'ANTHROPIC_API_KEY', re: /\bsk-ant-[\w-]{20,}/, message: keyMessage('Anthropic API key') },
   { kind: 'OPENAI_API_KEY', re: /\bsk-(?:proj-)?[\w-]{20,}/, message: keyMessage('OpenAI API key') },
   { kind: 'GITHUB_TOKEN', re: /\b(?:gh[pousr]_[0-9A-Za-z]{36,}|github_pat_\w{40,})/, message: keyMessage('GitHub token') },

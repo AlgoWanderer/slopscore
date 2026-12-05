@@ -1,7 +1,8 @@
-// Request data reaching a database query, a shell command, a deserializer, a code evaluator,
-// an XML parser or a redirect unchecked.
+// Request data reaching a database query, a shell command, a deserializer, a code evaluator, an
+// XML parser, a redirect, an outgoing request (SSRF), a file path, a deep merge or a regex unchecked.
 import { walk, memberPath, methodName, keyName, stringValue } from '../ast.js';
 import { taintOf, requestPart } from './requests.js';
+import { finding, canCarryObject, checkSsrf, checkPath, checkPrototypePollution, checkMassAssignment, regexFromRequest } from './jsflows.js';
 
 // Calls that make a value safe for each kind of sink.
 const SQL_CLEANERS = /^(?:escape|escapeId|format|Number|parseInt|parseFloat|toNumber|sqlstring)$/i;
@@ -17,18 +18,14 @@ const MONGO_METHODS = new Set([
 // Object keys that mean an ORM query (Sequelize, TypeORM, Prisma), where values are parameterized.
 const ORM_KEYS = new Set(['where', 'include', 'attributes', 'select', 'relations', 'order', 'limit', 'data']);
 
-const finding = (ruleId, severity, file, node, lines, message) => {
-  const line = node.loc?.start.line ?? 1;
-  return { ruleId, category: 'security', severity, file, line, message, snippet: (lines[line - 1] ?? '').trim().slice(0, 300) };
-};
-
 /** The literal text parts of a string-building expression. */
 function literalText(node, inits, depth = 0) {
   if (!node || depth > 3) return '';
   const s = stringValue(node);
   if (s !== null) return s;
   if (node.type === 'TemplateLiteral') return node.quasis.map((q) => q.value.cooked ?? '').join(' ');
-  if (node.type === 'BinaryExpression') return `${literalText(node.left, inits, depth + 1)} ${literalText(node.right, inits, depth + 1)}`;
+  // A long "a" + x + "b" + y chain is one string, not nesting: only following a variable counts as a level.
+  if (node.type === 'BinaryExpression') return `${literalText(node.left, inits, depth)} ${literalText(node.right, inits, depth)}`;
   if (node.type === 'Identifier' && inits.has(node.name)) return literalText(inits.get(node.name), inits, depth + 1);
   return '';
 }
@@ -43,22 +40,42 @@ function checkSql(call, ctx) {
   const built = isStringBuilt(arg) || (arg.type === 'Identifier' && isStringBuilt(ctx.inits.get(arg.name)));
   if (!built || !SQL_TEXT.test(literalText(arg, ctx.inits))) return null;
   const part = taintOf(arg, ctx.vars, SQL_CLEANERS);
-  if (!part) return null;
-  return finding('sql-injection', 'critical', ctx.file, call, ctx.lines, `SQL text is glued together with request data (req.${part}). Anyone can rewrite the query; pass values as parameters instead.`);
+  if (part) return finding('sql-injection', 'critical', ctx.file, call, ctx.lines, `SQL text is glued together with request data (req.${part}). Anyone can rewrite the query; pass values as parameters instead.`);
+  // Built from values that arrive from elsewhere, usually a route calling a database helper: as in
+  // Python and Go (stringSql.js), this is reported at medium. Constants (TABLE, this.table) are fixed text.
+  if (!builtFromValues(arg.type === 'Identifier' ? ctx.inits.get(arg.name) : arg)) return null;
+  return finding('sql-injection', 'medium', ctx.file, call, ctx.lines, 'SQL text is glued together from values. If any of them can come from a user, they can rewrite the query; pass them as parameters instead.');
 }
 
-/** Request data that can carry a MongoDB operator object ({ "$ne": null }): body and query, not URL params. */
-const canCarryObject = (part) => part === 'body' || part === 'query' || part === 'cookies';
+/** True when a string-building expression puts in something other than constants or `this.` fields. */
+function builtFromValues(node) {
+  const parts = node?.type === 'TemplateLiteral' ? node.expressions : [];
+  if (node?.type === 'BinaryExpression') {
+    const collect = (n) => (n.type === 'BinaryExpression' && n.operator === '+' ? [...collect(n.left), ...collect(n.right)] : [n]);
+    parts.push(...collect(node).filter((n) => stringValue(n) === null && n.type !== 'TemplateLiteral'));
+  }
+  const constant = (n) =>
+    (n.type === 'Identifier' && /^[A-Z][A-Z0-9_]*$/.test(n.name)) ||
+    (n.type === 'MemberExpression' && n.object.type === 'ThisExpression') ||
+    n.type === 'Literal' ||
+    (n.type === 'CallExpression' && SQL_CLEANERS.test(methodName(n) ?? '')); // Number(x), escape(x)
+  return parts.some((n) => !constant(n));
+}
 
 function checkNoSql(call, ctx) {
   if (!MONGO_METHODS.has(methodName(call)) || call.callee.type !== 'MemberExpression') return null;
-  const filter = call.arguments[0];
-  if (!filter) return null;
-  const whole = requestPart(filter) ?? (filter.type === 'Identifier' ? ctx.vars.get(filter.name) : null);
-  if (whole && canCarryObject(whole) && (requestPart(filter) || ctx.wholeObjects.has(filter.name))) {
+  const arg = call.arguments[0];
+  if (!arg) return null;
+  const whole = requestPart(arg) ?? (arg.type === 'Identifier' ? ctx.vars.get(arg.name) : null);
+  if (whole && canCarryObject(whole) && (requestPart(arg) || ctx.wholeObjects.has(arg.name))) {
     return finding('nosql-injection', 'high', ctx.file, call, ctx.lines, `The request ${whole} is used as the whole database filter, so a user can send query operators and read or change other records.`);
   }
+  // `const filter = { origin: req.body.tags }; col.find(filter)` is read like the literal itself.
+  let filter = arg.type === 'Identifier' && ctx.inits.get(arg.name)?.type === 'ObjectExpression' ? ctx.inits.get(arg.name) : arg;
   if (filter.type !== 'ObjectExpression') return null;
+  // Fields added later (`query.origin = req.query.origin`) count as properties too.
+  const added = arg.type === 'Identifier' ? (ctx.fieldSets.get(arg.name) ?? []) : [];
+  if (added.length) filter = { ...filter, properties: [...filter.properties, ...added] };
   if (filter.properties.some((p) => p.type === 'Property' && ORM_KEYS.has(keyName(p.key, p.computed)))) return null;
   for (const prop of filter.properties) {
     if (prop.type !== 'Property') continue;
@@ -66,7 +83,9 @@ function checkNoSql(call, ctx) {
     const part = taintOf(prop.value, ctx.vars, NOSQL_CLEANERS);
     if (!part) continue;
     if (key === '$where') return finding('nosql-injection', 'critical', ctx.file, call, ctx.lines, `$where runs JavaScript inside the database, and here it includes request data (req.${part}).`);
-    if (canCarryObject(part) && !key.startsWith('$')) {
+    // { email: { $eq: req.body.email } } compares the value literally: the usual fix, not a hole.
+    const operatorValue = prop.value.type === 'ObjectExpression' && prop.value.properties.length > 0;
+    if (canCarryObject(part) && !key.startsWith('$') && !operatorValue) {
       return finding('nosql-injection', 'high', ctx.file, call, ctx.lines, `"${key}" comes straight from req.${part}. A user can send an object like {"$ne": null} instead of a value and bypass the check. Convert it with String() or validate it first.`);
     }
   }
@@ -121,32 +140,6 @@ function checkRedirect(call, ctx) {
   return finding('open-redirect', 'medium', ctx.file, call, ctx.lines, `Redirects to an address taken from req.${part}. Attackers can use your domain to send people to phishing sites; only allow known paths.`);
 }
 
-// HTTP clients whose first argument is the URL to fetch.
-const HTTP_CLIENT = /^(?:fetch|axios(?:\.(?:get|post|put|patch|delete|head|request))?|got(?:\.(?:get|post|put|patch|delete|head|stream))?|needle(?:\.(?:get|post|put|patch|delete|head|request))?|request(?:\.(?:get|post))?|superagent\.(?:get|post)|https?\.(?:get|request))$/;
-// A URL whose scheme and host are fixed text: request data can only reach its path or query.
-const FIXED_HOST = /^https?:\/\/[^/$]+\//i;
-
-/** The fixed text a URL expression starts with, following variables to their first value. */
-function leadingText(node, inits, depth = 0) {
-  if (!node || depth > 3) return '';
-  const s = stringValue(node);
-  if (s !== null) return s;
-  if (node.type === 'TemplateLiteral') return node.quasis[0]?.value.cooked ?? '';
-  if (node.type === 'BinaryExpression' && node.operator === '+') return leadingText(node.left, inits, depth + 1);
-  if (node.type === 'Identifier' && inits.has(node.name)) return leadingText(inits.get(node.name), inits, depth + 1);
-  return '';
-}
-
-function checkSsrf(call, ctx) {
-  const name = memberPath(call.callee)?.join('.') ?? '';
-  if (!HTTP_CLIENT.test(name)) return null;
-  const url = call.arguments[0];
-  if (!url || url.type === 'ObjectExpression' || FIXED_HOST.test(leadingText(url, ctx.inits))) return null;
-  const part = taintOf(url, ctx.vars);
-  if (!part) return null;
-  return finding('ssrf', 'high', ctx.file, call, ctx.lines, `The server fetches a URL built from req.${part}. A user can point it at internal services or cloud metadata; allow only known hosts.`);
-}
-
 /** `{ $where: \`this.a == ${x}\` }`: JavaScript for the database, glued together from values. */
 function builtWhere(node, ctx) {
   if (node.type !== 'Property' || keyName(node.key, node.computed) !== '$where') return null;
@@ -195,17 +188,27 @@ export function findInjections(file, parsed, lines, { vars, inits }) {
     const path = memberPath(init);
     if (path && requestPart(init) && path.length === (path[0] === 'ctx' ? 3 : 2)) wholeObjects.add(name);
   }
-  const ctx = { file, lines, vars, inits, wholeObjects, ...moduleUse(parsed.ast) };
+  // `obj.key = value` assignments, read as properties of obj: name -> [{ key, value }]
+  const fieldSets = new Map();
+  walk(parsed.ast, (node) => {
+    if (node.type !== 'AssignmentExpression' || node.left.type !== 'MemberExpression' || node.left.object.type !== 'Identifier' || node.left.computed) return;
+    const list = fieldSets.get(node.left.object.name) ?? [];
+    list.push({ type: 'Property', key: node.left.property, computed: false, value: node.right });
+    fieldSets.set(node.left.object.name, list);
+  });
+  const ctx = { file, lines, vars, inits, wholeObjects, fieldSets, ...moduleUse(parsed.ast) };
   const out = [];
   const seen = new Set();
   walk(parsed.ast, (node) => {
+    const regex = regexFromRequest(node, ctx);
+    if (regex) out.push(regex);
     if (node.type !== 'CallExpression') {
       const where = builtWhere(node, ctx);
       // A tainted $where is reported at its query call, more precisely; this one only adds the rest.
       if (where && !out.some((f) => f.ruleId === 'nosql-injection' && Math.abs(f.line - where.line) <= 3)) out.push(where);
       return;
     }
-    const found = checkSql(node, ctx) ?? checkNoSql(node, ctx) ?? checkShell(node, ctx) ?? checkDeserialize(node, ctx) ?? checkCodeEval(node, ctx) ?? checkXxe(node, ctx) ?? checkRedirect(node, ctx) ?? checkSsrf(node, ctx);
+    const found = checkSql(node, ctx) ?? checkNoSql(node, ctx) ?? checkShell(node, ctx) ?? checkDeserialize(node, ctx) ?? checkCodeEval(node, ctx) ?? checkXxe(node, ctx) ?? checkRedirect(node, ctx) ?? checkSsrf(node, ctx) ?? checkPath(node, ctx) ?? checkPrototypePollution(node, ctx) ?? checkMassAssignment(node, ctx);
     if (found && !seen.has(`${found.ruleId}:${found.line}`)) {
       seen.add(`${found.ruleId}:${found.line}`);
       out.push(found);

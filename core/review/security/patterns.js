@@ -5,6 +5,7 @@
 // Each pattern is narrow on purpose: it has to name the risky thing outright.
 import { languageOf, VENDORED, MINIFIED, isNonProduction } from '../source.js';
 import { statements } from './statements.js';
+import { findPlaintextPasswords } from './passwords.js';
 
 const TEMPLATE = /\.(?:ejs|html?|jinja2?|j2|njk|hbs|handlebars|mustache|twig|liquid)$|\.blade\.php$/i;
 const C_LIKE = new Set(['JavaScript', 'TypeScript', 'Go', 'Java', 'Kotlin', 'C#', 'PHP', 'Rust', 'Swift', 'Dart', 'C/C++']);
@@ -24,16 +25,27 @@ const COOKIE_READABLE = /\bhttp[Oo]nly\s*[:=]\s*false\b|\bHttpOnly\s*:\s*false\b
 const JWT_UNVERIFIED = /\bjwt\.decode\([^)]*\bverify\s*=\s*False|['"]verify_signature['"]\s*:\s*False|\balgorithms\s*[:=]\s*\[\s*['"]none['"]/i;
 const PY_XXE = /setFeature\(\s*(?:feature_external_ges|feature_external_pes)\s*,\s*True|\bresolve_entities\s*=\s*True|\bload_dtd\s*=\s*True/;
 // Keys that sign sessions or tokens. Whoever reads the code can forge a logged-in session with them.
-const PY_SIGNING_KEY = /^\s*(?:app\.secret_key|(?:app\.)?config\[\s*['"](\w*SECRET\w*)['"]\s*\]|(?:SECRET_KEY|JWT_SECRET(?:_KEY)?|SESSION_SECRET)\w*)\s*(?::\s*[\w[\]]+\s*)?=\s*(['"])([^'"]+)\2\s*(?:#.*)?$/;
+const PY_SIGNING_KEY = /^\s*(?:[\w.]*\bsecret_key|(?:[\w.]*\.)?config\[\s*['"](\w*SECRET\w*)['"]\s*\]|(?:SECRET_KEY|JWT_SECRET(?:_KEY)?|SESSION_SECRET)\w*)\s*(?::\s*[\w[\]]+\s*)?=\s*(['"])([^'"]+)\2\s*(?:#.*)?$/;
+// A key read from the environment with a value to fall back on: anyone who deploys without setting
+// the variable signs sessions with the key in the code. Shown as a lead (low), not charged.
+const KEY_FALLBACK = [
+  /\b\w*(?:secret|Secret|SECRET)\w*['"]?\s*[:=]\s*process\.env\.\w+\s*(?:\|\||\?\?)\s*(['"`])([^'"`$]+)\1/,
+  /\b\w*SECRET\w*['"\]]*\s*(?::\s*\w+\s*)?=\s*os\.(?:environ\.get|getenv)\(\s*['"]\w+['"]\s*,\s*(['"])([^'"]+)\1/,
+];
 const JS_SIGNING_KEY = [/\bsecret\s*:\s*(['"`])([^'"`$]+)\1/, /\bcookieParser\(\s*(['"`])([^'"`$]+)\1/, /\bjwt\.sign\([^,]+,\s*(['"`])([^'"`$]+)\1/];
 const JS_SESSION_USE = /express-session|cookie-session|cookieSession\(|\bsession\(\s*\{|jsonwebtoken/;
 // Values that announce they must be replaced are a setup step, not a key in use.
 const ANNOUNCED_PLACEHOLDER = /^(?:change|replace|your[-_ ]|<|xxx|todo|set[-_ ]?me|\*+$)/i;
-// A repeated group whose body is just one repeated atom (plus optional ones), so a string can be
-// split between the repeats in exponentially many ways: ([0-9]+)+, (\w+\s?)*, (.*)*. A fixed
-// separator inside the group, as in (?:-[a-z0-9]+)*, leaves only one way and is safe.
-const ATOM = String.raw`(?:\[(?:\\.|[^\]\\])*\]|\\.|\.|\w)`;
-const NESTED_QUANTIFIER = new RegExp(String.raw`\((?:\?:)?${ATOM}[+*]\??(?:${ATOM}[?*]\??)*\)(?:[+*]|\{\d*,\d*\})`);
+// A repeated group made only of character classes, at least one of them repeated, so a string can
+// be split between the repeats in exponentially many ways: ([0-9]+)+, (\w+\s?)*, ([-.\w]*[a-z])*.
+// A fixed separator inside the group, as in (?:-[a-z0-9]+)* or (\s*,\s*)+, leaves one way and is safe.
+const CLASS = String.raw`(?:\[(?:\\.|[^\]\\])*\]|\\[wWdDsS]|\.)`;
+const QUANT = String.raw`(?:[+*?]|\{\d*,?\d*\})\??`;
+const BODY = String.raw`(?:${CLASS}(?:${QUANT})?)*${CLASS}[+*]\??(?:${CLASS}(?:${QUANT})?)*|\w[+*]`;
+const NESTED_QUANTIFIER = new RegExp(String.raw`\((?:\?:)?(?:${BODY})\)(?:[+*]|\{\d*,\d*\})`);
+const PY_REGEX = /\bre\.(?:compile|search|match|fullmatch|findall|finditer|sub|subn|split)\(\s*'((?:[^'\\]|\\.)*)'/;
+// Flask's debugger lets anyone who can reach an error page run Python on the server.
+const FLASK_DEBUG = /\.run\([^)]*\bdebug\s*=\s*True\b/;
 const REGEX_LITERAL = /(?:^|[=(,:!&|?{};]|return)\s*\/((?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+)\/[dgimsuy]*/g;
 
 const make = (ruleId, severity, file, line, text, message) => ({ ruleId, category: 'security', severity, file, line, snippet: text.trim().slice(0, 300), message });
@@ -87,15 +99,12 @@ function codeFindings(file, lang, lines, content) {
     if (lang === 'Python' || jsLike) {
       const key = signingKey(text, lang, content);
       if (key) out.push(make('signing-key-hardcoded', 'high', file, line, text, 'The key that signs sessions or tokens is written in the code. Anyone who reads it can forge a logged-in session; load it from the environment.'));
+      const fallback = KEY_FALLBACK.map((re) => re.exec(text)?.[2]).find((v) => v && !ANNOUNCED_PLACEHOLDER.test(v.trim()));
+      if (!key && fallback) out.push(make('signing-key-hardcoded', 'low', file, line, text, 'A secret is read from the environment but falls back to a value in the code. A deployment that forgets to set it signs with a key everyone can read; fail at startup instead.'));
     }
-    if (jsLike) {
-      for (const m of text.matchAll(REGEX_LITERAL)) {
-        if (NESTED_QUANTIFIER.test(m[1])) {
-          out.push(make('redos', 'low', file, line, text, 'This regex repeats a group that itself repeats, so a crafted string can make it run for minutes and block the server (ReDoS).'));
-          break;
-        }
-      }
-    }
+    if (lang === 'Python' && FLASK_DEBUG.test(text)) out.push(make('debug-mode', 'medium', file, line, text, 'The app runs with debug=True. Flask\'s debugger lets anyone who can trigger an error run Python on the server; turn it off outside your own machine.'));
+    const patterns = jsLike ? [...text.matchAll(REGEX_LITERAL)].map((m) => m[1]) : lang === 'Python' ? [PY_REGEX.exec(text)?.[1]].filter(Boolean) : [];
+    if (patterns.some((p) => NESTED_QUANTIFIER.test(p))) out.push(make('redos', 'low', file, line, text, 'This regex repeats a group that itself repeats, so a crafted string can make it run for minutes and block the server (ReDoS).'));
   });
   return out;
 }
@@ -127,5 +136,5 @@ export function findPatternIssues(files) {
     if (TEMPLATE.test(path)) out.push(...templateFindings(path, content.split(/\r?\n/)));
     if (lang && lang !== 'HTML' && lang !== 'CSS') out.push(...codeFindings(path, lang, withoutComments(content, lang).split(/\r?\n/), content));
   }
-  return out;
+  return [...out, ...findPlaintextPasswords(files)];
 }

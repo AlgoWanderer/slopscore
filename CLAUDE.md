@@ -17,13 +17,19 @@ with every lost point tied to a file and line.
   classes, parsing), hygiene, quality, duplication, osv (dependency vulnerabilities), rubric (points,
   caps, gates, labels), review (orchestrates), cli.
 - `core/review/security/` security review. JS/TS: requests (request-data tracking), secrets, injection
-  (SQL, NoSQL, shell, deserialize, code eval, XXE, open redirect), routes (collected per file, resolved
-  once all files are read), guards (login checks judged by their code, across files), idor. Python and
-  Go: statements (line-based statement splitter), stringSql (SQL built by formatting), python (SQL,
-  shell, Flask/FastAPI routes), pyflows (SSRF, subprocess shell=True, template injection), go (SQL,
-  shell, template.HTML). Every language and template: patterns (weak password hashes, autoescape off,
-  raw template output, readable cookies, unverified JWTs, signing keys, Python XXE, ReDoS). Tests in
-  `core/test/security.test.js`, `guards.test.js`, `python-go.test.js` and `patterns.test.js`.
+  (SQL, NoSQL, shell, deserialize, code eval, XXE, open redirect) and jsflows (SSRF, path traversal,
+  prototype pollution, RegExp from request, mass assignment), routes (collected per file, resolved once all
+  files are read), guards (login checks judged by their code, across files), idor. Python and Go:
+  statements (line-based statement splitter), stringSql (SQL built by formatting, through text()/
+  sql.SQL()), python (SQL, shell, Flask/FastAPI routes), pyflows (eval/exec, pickle/yaml, SSRF,
+  subprocess shell=True, template injection), go (SQL, shell, template.HTML). Every language and
+  template: patterns (weak password hashes, autoescape off, raw template output, readable cookies,
+  unverified JWTs, signing keys and in-code fallbacks, Python XXE, ReDoS, Flask debug); passwords
+  (repo-wide: password stored and nothing hashes). Tests in `core/test/security.test.js`,
+  `guards.test.js`, `python-go.test.js` and `patterns.test.js`.
+- "Worth a look" (`isLead` in rubric.js): findings with no sign of user data (eval medium/low, xss low,
+  redos low, pickle.load low, key fallbacks, mass assignment) are listed at 0 points. Add a rule there
+  rather than shipping a noisy rule that costs points.
 - `bench/` detection benchmark: `cases.json` labels known vulnerabilities (file, lines, type) in pinned
   vulnerable apps and lists pinned clean repos; `run.js` reports found/missed per type and the clean
   repos' scores against `baseline.json`. Run it before and after every rule change.

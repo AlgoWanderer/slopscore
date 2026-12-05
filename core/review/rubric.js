@@ -28,10 +28,15 @@ export const RULES = Object.freeze({
   'template-injection': { title: 'Server-side template injection', points: { critical: 10, high: 6, medium: 3, low: 1 }, cap: 20 },
   xss: { title: 'Cross-site scripting (XSS) risk', points: { critical: 8, high: 5, medium: 3, low: 1 }, cap: 9 },
   'weak-password-hash': { title: 'Weak password hashing', points: 6, cap: 12 },
+  'plaintext-password': { title: 'Passwords stored as typed', points: 8, cap: 8 },
+  'mass-assignment': { title: 'Whole request saved to the database', points: { high: 4, medium: 3, low: 1 }, cap: 6 },
   'jwt-unverified': { title: 'JWT accepted without a signature check', points: 8, cap: 8 },
   'signing-key-hardcoded': { title: 'Hard-coded session or token key', points: 6, cap: 12 },
   'insecure-cookie': { title: 'Cookie readable by scripts', points: 2, cap: 4 },
-  redos: { title: 'Regex that can hang (ReDoS)', points: 1, cap: 3 },
+  redos: { title: 'Regex that can hang (ReDoS)', points: { high: 4, medium: 3, low: 1 }, cap: 6 },
+  'path-traversal': { title: 'Path traversal', points: { critical: 8, high: 6, medium: 3, low: 1 }, cap: 12 },
+  'prototype-pollution': { title: 'Prototype pollution', points: 4, cap: 8 },
+  'debug-mode': { title: 'Debug mode left on', points: 4, cap: 4 },
   // reliability
   'empty-catch': { title: 'Errors silently ignored', points: 2, cap: 12 },
   'swallowed-error': { title: 'Errors logged and forgotten', points: 1, cap: 6 },
@@ -61,7 +66,7 @@ export const RULES = Object.freeze({
 
 /** Which category each rule's findings land in (shown on the public "How scoring works" page). */
 export const RULES_BY_CATEGORY = Object.freeze({
-  security: ['secret-hardcoded', 'secret-possible', 'nosql-injection', 'sql-injection', 'eval-call', 'shell-injection', 'unsafe-deserialize', 'xxe', 'ssrf', 'template-injection', 'unsafe-html', 'xss', 'weak-password-hash', 'jwt-unverified', 'signing-key-hardcoded', 'insecure-cookie', 'redos', 'open-redirect', 'route-no-auth', 'idor-suspect'],
+  security: ['secret-hardcoded', 'secret-possible', 'nosql-injection', 'sql-injection', 'eval-call', 'shell-injection', 'unsafe-deserialize', 'xxe', 'ssrf', 'template-injection', 'unsafe-html', 'xss', 'weak-password-hash', 'jwt-unverified', 'signing-key-hardcoded', 'plaintext-password', 'insecure-cookie', 'redos', 'path-traversal', 'prototype-pollution', 'mass-assignment', 'debug-mode', 'open-redirect', 'route-no-auth', 'idor-suspect'],
   reliability: ['empty-catch', 'swallowed-error', 'bare-except'],
   maintainability: ['duplication', 'huge-file', 'long-file', 'long-function', 'deep-nesting', 'todo-pile', 'debug-leftovers', 'ts-suppressed', 'any-overuse'],
   hygiene: ['env-committed', 'deps-committed', 'no-tests', 'no-gitignore', 'no-readme', 'thin-readme', 'no-lockfile', 'large-binary'],
@@ -90,7 +95,7 @@ export const GATES = Object.freeze([
   { serious: 2, max: 59 },
   { criticals: 1, max: 59 },
 ]);
-const EXPLOITABLE = new Set(['secret-hardcoded', 'nosql-injection', 'sql-injection', 'eval-call', 'shell-injection', 'xxe', 'ssrf', 'template-injection', 'jwt-unverified']);
+const EXPLOITABLE = new Set(['secret-hardcoded', 'nosql-injection', 'sql-injection', 'eval-call', 'shell-injection', 'xxe', 'ssrf', 'template-injection', 'jwt-unverified', 'path-traversal']);
 
 export const labelFor = (score) => LABELS.find((l) => score >= l.min);
 
@@ -99,6 +104,15 @@ export const labelFor = (score) => LABELS.find((l) => score >= l.min);
  * codebase size in units of 5,000 lines, so 10 long functions in 50,000 lines cost what 1 does in 5,000.
  */
 export const sizeFactor = (sourceLines) => Math.max(1, sourceLines / 5000);
+
+/**
+ * "Worth a look": findings that show a risky construct but no sign that user data reaches it, such as
+ * eval of a string the program built itself, raw template output of a value that does not look like
+ * user text, or a regex that could hang. They are listed so a reader can check them, but cost nothing:
+ * points are kept for problems the review can show.
+ */
+const LEADS = Object.freeze({ 'eval-call': ['medium', 'low'], xss: ['low'], redos: ['low'], 'unsafe-deserialize': ['low'], 'signing-key-hardcoded': ['low'], 'mass-assignment': ['low'] });
+export const isLead = (finding) => Boolean(LEADS[finding.ruleId]?.includes(finding.severity));
 
 const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -119,6 +133,10 @@ export function scoreFindings(findings, { sourceLines }) {
     const rule = RULES[finding.ruleId];
     const cat = byId.get(finding.category);
     if (!rule || !cat) continue;
+    if (isLead(finding)) {
+      cat.findings.push({ ...finding, title: rule.title, points: 0, lead: true });
+      continue;
+    }
     let pts = finding.points ?? (typeof rule.points === 'number' ? rule.points : (rule.points[finding.severity] ?? 0));
     if (cat.scaled) pts /= factor;
     const spent = ruleSpent.get(finding.ruleId) ?? 0;

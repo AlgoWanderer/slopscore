@@ -81,6 +81,10 @@ export const builtSqlFinding = (file, { line, tainted }, snippet) => ({
   snippet,
 });
 
+// Wrappers that mark text as SQL without parameterizing it: SQLAlchemy's text(q), psycopg's sql.SQL(q).
+const SQL_WRAPPER = /^\s*(?:(?:sa|sqlalchemy|sql)\.)?(?:text|SQL)\s*\(([\s\S]*)\)\s*$/;
+const unwrapSql = (arg) => SQL_WRAPPER.exec(arg)?.[1].trim() ?? arg;
+
 /**
  * Finds SQL built by string formatting that reaches a query call.
  * @param {ReturnType<import('./statements.js').statements>} stmts
@@ -117,7 +121,7 @@ export function builtSqlCalls(stmts, { lang, request, sink }) {
   const out = [];
   for (const s of stmts) {
     if (FUNCTION_START[lang].test(s.code)) sqlVars.clear();
-    const hit = [...s.code.matchAll(sink)].flatMap((m) => callArgs(s.code, m.index + m[0].length - 1)).find((arg) => {
+    const hit = [...s.code.matchAll(sink)].flatMap((m) => callArgs(s.code, m.index + m[0].length - 1).map(unwrapSql)).find((arg) => {
       if (sqlTextIn(arg, s.strings) && formats(arg, lang)) return true;
       if (sqlVars.get(arg)?.built) return true;
       return sqlVars.has(formattedVar(arg));

@@ -6,7 +6,8 @@ import { findSecurityIssues } from '../review/security/index.js';
 
 const lines = (...l) => l.join('\n');
 const pat = (path, content) => findPatternIssues([{ path, content }]).map((f) => `${f.ruleId}:${f.severity}:${f.line}`);
-const sec = (path, content) => findSecurityIssues([{ path, content }]).map((f) => `${f.ruleId}:${f.severity}:${f.line}`);
+// Route login checks are tested in guards.test.js; the snippets here are bare routes on purpose.
+const sec = (path, content) => findSecurityIssues([{ path, content }]).filter((f) => f.ruleId !== 'route-no-auth').map((f) => `${f.ruleId}:${f.severity}:${f.line}`);
 
 describe('weak password hashing', () => {
   it('flags md5 and sha1 over a password in any language', () => {
@@ -50,13 +51,46 @@ describe('cookies, JWTs, keys, XXE', () => {
   it('flags signing keys in code, not ones read from the environment or announced placeholders', () => {
     expect(pat('app.py', lines("app.secret_key = 'F12Zr47j'", "app.config['SECRET_KEY_HMAC'] = 'secret'"))).toEqual(['signing-key-hardcoded:high:1', 'signing-key-hardcoded:high:2']);
     expect(pat('server.js', lines("const session = require('express-session');", "app.use(session({ secret: 'keyboard cat' }));"))).toEqual(['signing-key-hardcoded:high:2']);
-    expect(pat('config.py', lines("SECRET_KEY = os.environ.get('KEY', 'dev')", "SECRET_KEY = 'changethis'"))).toEqual([]);
+    expect(pat('config.py', "SECRET_KEY = 'changethis'")).toEqual([]);
+    // A fallback in the code is a lead (low, no points): it only bites when the variable is not set.
+    expect(pat('config.py', "SECRET_KEY = os.environ.get('KEY', 'dev')")).toEqual(['signing-key-hardcoded:low:1']);
+    expect(pat('config.js', '  jwtSecret: process.env.JWT_SECRET || "jwt-super-secret",')).toEqual(['signing-key-hardcoded:low:1']);
+    expect(pat('config.py', "vuln_app.app.config['SECRET_KEY'] = 'random'")).toEqual(['signing-key-hardcoded:high:1']);
     // Flask's own config.py shows SECRET_KEY in a docstring example.
     expect(pat('config.py', lines('class Config:', '    """', "    SECRET_KEY = 'development key'", '    """'))).toEqual([]);
     expect(pat('tests/test_app.py', "app.secret_key = 'test'")).toEqual([]);
   });
   it('flags Python XML parsers that load external entities', () => {
     expect(pat('app.py', 'parser.setFeature(feature_external_ges, True)')).toEqual(['xxe:high:1']);
+  });
+});
+
+describe('passwords stored as typed', () => {
+  const user = (line) => ({ path: 'models/user.py', content: lines('class User(db.Model):', '    def __init__(self, username, password):', `        ${line}`) });
+  it('flags a stored password field when nothing in the repository hashes passwords', () => {
+    expect(findPatternIssues([user('self.password = password')]).map((f) => `${f.ruleId}:${f.line}`)).toEqual(['plaintext-password:3']);
+  });
+  it('stays quiet when the repository hashes passwords anywhere', () => {
+    const auth = { path: 'auth.py', content: lines('from werkzeug.security import generate_password_hash', 'h = generate_password_hash(pw)') };
+    expect(findPatternIssues([user('self.password = password'), auth])).toEqual([]);
+  });
+  it('ignores password fields outside database code (an HTTP client, say)', () => {
+    expect(findPatternIssues([{ path: 'auth.py', content: lines('class HTTPBasicAuth:', '    def __init__(self, username, password):', '        self.password = password') }])).toEqual([]);
+    expect(findPatternIssues([{ path: 'lib/axios.js', content: lines('const instance = axios.create(config);', 'const auth = {', '  password: config.password,', '};') }])).toEqual([]);
+  });
+  it('knows pwdlib, and reads `password: str` in Python as a type', () => {
+    const model = { path: 'app/models.py', content: lines('class UserCreate(SQLModel):', '    password: str', 'session.add(user)') };
+    expect(findPatternIssues([model])).toEqual([]);
+    const sec = { path: 'app/security.py', content: 'return password_hash.hash(password)' };
+    expect(findPatternIssues([user('self.password = password'), sec])).toEqual([]);
+  });
+  it('does not count hashing shown in tutorial HTML', () => {
+    const page = { path: 'views/tutorial/a2.html', content: '<pre>bcrypt.genSaltSync()</pre>' };
+    expect(findPatternIssues([user('self.password = password'), page]).map((f) => f.ruleId)).toEqual(['plaintext-password']);
+  });
+  it('does not count hashing that is only in a comment', () => {
+    const dao = lines('const bcrypt = require("bcrypt-nodejs"); const user = {', '  userName,', '  password //received from request param', '  /* Fix: password: bcrypt.hashSync(password, bcrypt.genSaltSync()) */', '};', 'usersCol.insertOne(user);');
+    expect(findPatternIssues([{ path: 'app/data/user-dao.js', content: dao }]).map((f) => `${f.ruleId}:${f.line}`)).toEqual(['plaintext-password:3']);
   });
 });
 
@@ -67,6 +101,14 @@ describe('ReDoS', () => {
   });
   it('leaves groups with a fixed separator alone', () => {
     expect(pat('headers.ts', 'const NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;')).toEqual([]);
+    expect(pat('a.js', 'const LIST = /^(\\s*,\\s*)+$/;')).toEqual([]);
+  });
+  it('reads Python regexes too, with overlapping classes in the group', () => {
+    expect(pat('users.py', "m = re.search(r'^([0-9a-zA-Z]([-.\\w]*[0-9a-zA-Z])*@{1})$', email)")).toEqual(['redos:low:1']);
+  });
+  it('flags Flask debug mode', () => {
+    expect(pat('app.py', "app.run(host='0.0.0.0', port=5000, debug=True)")).toEqual(['debug-mode:medium:1']);
+    expect(pat('app.py', 'app.run(debug=False)')).toEqual([]);
   });
   it('ignores commented-out code', () => {
     expect(pat('a.js', lines('/*', '  cookie: { httpOnly: false }', '*/', '// const r = /(a+)+/;'))).toEqual([]);
@@ -96,6 +138,35 @@ describe('request data reaching risky calls', () => {
       "    return render_template_string('<p>{{ x }}</p>', x=1)",
     );
     expect(sec('app.py', code)).toEqual(['template-injection:critical:3', 'template-injection:high:6']);
+  });
+  it('flags SQL built from values at medium, but not from constants or cleaned values', () => {
+    expect(sec('db.js', lines('function login(u, p) {', '  return pool.query("SELECT * FROM users WHERE username = \'" + u + "\'");', '}'))).toEqual(['sql-injection:medium:2']);
+    // A long + chain keeps its SQL text visible however deep the expression is.
+    const long = lines('function login(u, p) {', '  const q = "SELECT * FROM users WHERE username = \'" + u + "\' AND password = \'" + p + "\'";', '  return pool.query(q);', '}');
+    expect(sec('db.js', long)).toEqual(['sql-injection:medium:3']);
+    expect(sec('db.js', 'pool.query(`SELECT * FROM ${TABLE} WHERE id = $1`, [id]);')).toEqual([]);
+    expect(sec('db.js', 'pool.query(`SELECT * FROM ${this.table} WHERE n = ${Number(n)}`);')).toEqual([]);
+  });
+  it('flags path traversal through path.join, but not basename or sendFile with a root', () => {
+    const route = (body) => sec('r.js', lines('router.get("/d", (req, res) => {', '  const name = req.query.file;', body, '});'));
+    expect(route('  fs.readFile(path.join(DIR, name), () => {});')).toEqual(['path-traversal:high:3']);
+    expect(route('  fs.readFile(path.join(DIR, path.basename(req.query.file)), () => {});')).toEqual([]);
+    expect(route('  res.sendFile(name, { root: DIR });')).toEqual([]);
+  });
+  it('flags regexes and deep merges fed by the request', () => {
+    expect(sec('t.js', 'router.post("/r", (req, res) => { const re = new RegExp(req.body.pattern); });')).toEqual(['redos:medium:1']);
+    expect(sec('t.js', 'router.post("/r", (req, res) => { new RegExp(escapeRegExp(req.body.q)); });')).toEqual([]);
+    expect(sec('a.js', 'router.post("/p", (req, res) => { merge(prefs, req.body || {}); });')).toEqual(['prototype-pollution:medium:1']);
+  });
+  it('flags the whole body saved to a record as a lead', () => {
+    expect(sec('a.js', 'router.post("/p", async (req, res) => { await db.updateProfile(req.session.userId, req.body); });')).toEqual(['mass-assignment:low:1']);
+    expect(sec('a.js', 'router.post("/p", async (req, res) => { await User.create({ name: req.body.name }); });')).toEqual([]);
+  });
+  it('reads a NoSQL filter kept in a variable, and accepts $eq', () => {
+    const route = (body) => sec('s.js', lines('router.post("/f", async (req, res) => {', body, '});'));
+    expect(route('  const filter = { origin: req.body.tags }; await col.find(filter);')).toEqual(['nosql-injection:high:2']);
+    expect(route('  const query = {}; if (req.query.o) query.origin = req.query.o; await col.find(query);')).toEqual(['nosql-injection:high:2']);
+    expect(route('  await User.findOne({ email: { $eq: req.body.email } });')).toEqual([]);
   });
   it('flags $where built from values', () => {
     expect(sec('dao.js', 'const q = () => ({ $where: `this.userId == ${id} && this.stocks > ${threshold}` });')).toEqual(['nosql-injection:medium:1']);

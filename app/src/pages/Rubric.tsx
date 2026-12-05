@@ -46,6 +46,11 @@ export default function Rubric() {
           </li>
           <li>Repositories with under 300 lines of code get a low-confidence warning.</li>
           <li>
+            Some findings are marked "worth a look" and cost nothing: a risky construct with no sign that user data reaches it, such as eval of a string the
+            program built itself, unescaped template output of a value that does not look like user text, a regex that could hang, or pickle loading the
+            program's own files. Once user data is visible in them, they cost points like any other finding.
+          </li>
+          <li>
             Login checks are judged by what their code does, not by their names: middleware or a decorator in the repository counts only if it really checks
             the user. Only code from installed packages, which SlopScore cannot read, is judged by name.
           </li>

@@ -91,12 +91,12 @@ describe('secrets', () => {
   });
 
   it('drops hand-typed fake keys in tests and fixtures, but not in production code', () => {
-    const fakes = ['sk_' + 'test_51Abcdef1234567890abcdef123456', 'sk_' + 'live_51PqR7sKx9TmW2vYc', 'sk-' + 'test-mock-openai-key-999888777666', 'AKIA' + 'ABCDEFGHIJKLMNOP'];
+    const fakes = ['rk_' + 'live_51Abcdef1234567890abcdef123456','sk_' + 'live_51PqR7sKx9TmW2vYc', 'sk-' + 'test-mock-openai-key-999888777666', 'AKIA' + 'ABCDEFGHIJKLMNOP'];
     for (const key of fakes) {
       expect(isPlaceholderSecret(`const k = "${key}";`, 'test/pay.test.js')).toBe(true);
       expect(isPlaceholderSecret(`const k = "${key}";`, 'src/pay.js')).toBe(false);
     }
-    expect(isPlaceholderSecret('Example: `sk_' + 'test_1234567890abcdef`', 'README.md')).toBe(true);
+    expect(isPlaceholderSecret('Example: `sk_' + 'live_1234567890abcdef`', 'README.md')).toBe(true);
     expect(isPlaceholderSecret('const k = `-----BEGIN PRIVATE KEY-----\nMIIEv\n-----END PRIVATE KEY-----`;', 'test/a.test.js')).toBe(true);
     expect(isPlaceholderSecret(`const k = "${AWS}";`, 'test/a.test.js')).toBe(false);
   });
