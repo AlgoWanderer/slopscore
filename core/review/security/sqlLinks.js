@@ -31,7 +31,8 @@ function enclosing(lines, index) {
   return null;
 }
 
-const paramNames = (text) => text.split(',').map((p) => p.trim().replace(/^\*+|^\.\.\./, '').split(/[\s:=]/)[0]).filter(Boolean);
+// FastAPI fills `user = Depends(current_user)` itself, not from the request.
+const paramNames = (text) => text.split(',').filter((p) => !/\b(?:Depends|Security)\(/.test(p)).map((p) => p.trim().replace(/^\*+|^\.\.\./, '').split(/[\s:=]/)[0]).filter(Boolean);
 
 /** The class a Python or JS method belongs to, or null. */
 function className(lines, defLine) {
@@ -91,9 +92,15 @@ function taintedNames(lines, from, to, seeds) {
 /** Parameters that are request data by declaration: route path params and OpenAPI operations. */
 function routeParams(lines, def, operations) {
   if (operations.has(def.name)) return def.params;
+  // GraphQL resolvers (graphene, strawberry): every argument after `info` comes from the query.
+  const info = def.params.indexOf('info');
+  if (info >= 0 && /^(?:resolve_\w+|mutate)$/.test(def.name)) return def.params.slice(info + 1);
   const decorators = lines.slice(Math.max(0, def.line - 6), def.line).join('\n');
   const names = [...decorators.matchAll(/<(?:\w+:)?(\w+)>|\{(\w+)\}/g)].map((m) => m[1] ?? m[2]);
-  return /route\(|\.(?:get|post|put|patch|delete)\(/.test(decorators) ? names : [];
+  if (!/route\(|\.(?:get|post|put|patch|delete)\(/.test(decorators)) return [];
+  // A Python handler's parameters are filled from the request (FastAPI: query and body as well as the path).
+  const python = /^\s*(?:async\s+)?def\s/.test(lines[def.line]);
+  return python ? def.params.filter((p) => !/^(?:self|cls|request|req|db|session|response|background_tasks)$/.test(p)) : names;
 }
 
 /**
@@ -103,7 +110,7 @@ function routeParams(lines, def, operations) {
  * @param {{path:string, content:string}[]} files every file (OpenAPI specs name route handlers)
  */
 export function linkSqlToRequests(findings, sources, files) {
-  const weak = findings.filter((f) => f.ruleId === 'sql-injection' && f.severity === 'medium');
+  const weak = findings.filter((f) => (f.ruleId === 'sql-injection' && f.severity === 'medium') || (f.ruleId === 'shell-injection' && f.severity === 'low'));
   if (!weak.length) return;
   const linesOf = new Map(sources.map((s) => [s.path, s.content.split(/\r?\n/)]));
   const operations = new Set();
@@ -126,6 +133,11 @@ export function linkSqlToRequests(findings, sources, files) {
     const fileStem = finding.file.split('/').at(-1).replace(/\.\w+$/, '');
     const link = findCaller({ helper, params, used, owner, fileStem, linesOf, operations });
     if (!link) continue;
+    if (finding.ruleId === 'shell-injection') {
+      finding.severity = 'high';
+      finding.message = `A shell command is built from "${link.param}", and ${link.file}:${link.line} passes request data into it. Characters like ; or && let anyone run any command; use subprocess.run with an argument list.`;
+      continue;
+    }
     finding.severity = 'critical';
     finding.message = `SQL text is glued together from "${link.param}", and ${link.file}:${link.line} passes request data into it. Anyone can rewrite the query; pass values as query parameters instead.`;
   }

@@ -72,6 +72,31 @@ function secretUnderName(name, value) {
   return WEAK_NAME.test(name) && value.length >= 16 && entropy(value) >= 3.5;
 }
 
+// name = "...", name: str = "...", name := "...", Name: "..." (Go struct field), "name": "..."
+// (dict entry) and name="..." (keyword argument), on statement code where strings are $S0, $S1...
+const NAMED_STRING = /(?:^|[\s,({])(?:([A-Za-z_]\w*)(?:\s*:\s*[\w[\]., |]+?(?=\s*=))?|\$S(\d+))\s*(?::=|=|:)\s*\$S(\d+)\s*(?=$|[,)}\s;])/g;
+// Session-signing keys are reported by patterns.js (signing-key-hardcoded), with their own advice.
+const SIGNING_KEY_NAME = /^(?:\w*\.)?(?:SECRET_KEY|secret_key|JWT_SECRET\w*|SESSION_SECRET\w*)$/;
+
+/**
+ * Strings stored under secret-sounding names in Python and Go, read from statements
+ * (statements.js). review.js decides, as for JavaScript, how sure each one is.
+ * @param {{line:number, code:string, strings:{text:string}[]}[]} stmts
+ */
+export function findNamedSecrets(file, stmts, lines) {
+  const out = [];
+  for (const s of stmts) {
+    for (const m of s.code.matchAll(NAMED_STRING)) {
+      const name = m[1] ?? s.strings[Number(m[2])]?.text;
+      const value = s.strings[Number(m[3])]?.text ?? '';
+      if (!name || SIGNING_KEY_NAME.test(name) || findKeyFormat(value) || !secretUnderName(name, value)) continue;
+      out.push(finding(file, s.line, `"${name}" is set to a hard-coded secret. Move it to an environment variable.`, redact(lines[s.line - 1] ?? '', value)));
+      break;
+    }
+  }
+  return out;
+}
+
 /** The name a string literal is stored under, from the node just above it. */
 function storedUnder(literal, parent) {
   switch (parent?.type) {

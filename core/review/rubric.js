@@ -111,7 +111,7 @@ export const sizeFactor = (sourceLines) => Math.max(1, sourceLines / 5000);
  * user text, or a regex that could hang. They are listed so a reader can check them, but cost nothing:
  * points are kept for problems the review can show.
  */
-const LEADS = Object.freeze({ 'eval-call': ['medium', 'low'], xss: ['low'], redos: ['low'], 'unsafe-deserialize': ['low'], 'signing-key-hardcoded': ['low'], 'mass-assignment': ['low'], 'route-no-auth': ['low'], 'unsafe-html': ['low'] });
+const LEADS = Object.freeze({ 'eval-call': ['medium', 'low'], 'shell-injection': ['low'], xss: ['low'], redos: ['low'], 'unsafe-deserialize': ['low'], 'signing-key-hardcoded': ['low'], 'mass-assignment': ['low'], 'route-no-auth': ['low'], 'unsafe-html': ['low'] });
 export const isLead = (finding) => Boolean(LEADS[finding.ruleId]?.includes(finding.severity));
 
 const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };

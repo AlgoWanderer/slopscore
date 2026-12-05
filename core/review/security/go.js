@@ -2,6 +2,7 @@
 // (sh -c) built from request data, and values marked as trusted HTML (template.HTML). Line-based (statements.js); routes are not checked for Go.
 import { statements, callArgs, stringsIn } from './statements.js';
 import { builtSqlCalls, builtSqlFinding, requestTaint } from './stringSql.js';
+import { findNamedSecrets } from './secrets.js';
 
 // Request data in net/http, gorilla/mux, chi, gin, echo and fiber handlers.
 const REQUEST = /\b\w+\.(?:URL\.Query\(\)|FormValue\(|PostFormValue\(|Form\.Get\(|PostForm\.Get\(|Header\.Get\()|\bmux\.Vars\(|\bchi\.URLParam\(|\b(?:c|ctx)\.(?:Param|Params|Query|QueryParam|DefaultQuery|PostForm|FormValue|GetHeader|Cookies?)\(/;
@@ -38,5 +39,5 @@ export function findGoIssues(file, content, shared) {
       break;
     }
   }
-  return findings;
+  return [...findings, ...findNamedSecrets(file, stmts, lines)];
 }

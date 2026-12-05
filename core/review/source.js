@@ -41,7 +41,7 @@ export function isOwnSource(path) {
 // Test folders (tests/, app-tests/, e2e/), test files, test-runner configs, and settings modules
 // used only by the test suite or CI (settings/test.py, config/ci.py).
 export const isTestFile = (path) =>
-  /(?:^|\/)(?:__tests__|(?:[\w-]*[-_])?tests?|spec|specs|e2e|integration|cypress|playwright)\/|[._-](?:test|spec)\.[a-z]+$|(?:^|\/)test_[^/]+\.py$|_test\.(?:go|py)$|(?:^|\/)(?:playwright|cypress|jest|vitest|karma)\.config\.[cm]?[jt]s$|(?:^|\/)(?:settings|config)\/(?:test|tests|testing|ci)\.py$/i.test(path);
+  /(?:^|\/)(?:__tests__|(?:[\w-]*[-_])?tests?|spec|specs|e2e|integration|cypress|playwright)\/|[._-](?:test|spec)\.[a-z]+$|(?:^|\/)test_[^/]+\.py$|(?:^|\/)tests\.py$|_test\.(?:go|py)$|(?:^|\/)(?:playwright|cypress|jest|vitest|karma)\.config\.[cm]?[jt]s$|(?:^|\/)(?:settings|config)\/(?:test|tests|testing|ci)\.py$/i.test(path);
 
 /** Example, demo and documentation code: not what ships, so only real leaked secrets count there. */
 export const EXAMPLE = /(?:^|\/)(?:examples?|demos?|samples?|fixtures?|__fixtures__|testdata|test-data|corpus|docs?|docs_src|benchmarks?|playground|__mocks__|\.semgrep)\//i;

@@ -38,7 +38,9 @@ function formats(expr, lang) {
   return /[A-Za-z_]/.test(expr.replace(/\$[SF]\d+/g, '').replace(/\bfmt\.Sprintf\b|\.format\b/g, ''));
 }
 
-const sqlTextIn = (expr, strings) => stringsIn(expr, strings).some((t) => SQL_TEXT.test(t));
+// A condition with a quoted placeholder (`title = '%s'`), as passed to SQLAlchemy's text() in a filter.
+const SQL_CONDITION = /\w\s*(?:=|like)\s*'(?:%s|\{\w*\})'\s*(?:or|and)\b|\blike\s*'%?(?:%s|\{\w*\})%?'/i;
+const sqlTextIn = (expr, strings) => stringsIn(expr, strings).some((t) => SQL_TEXT.test(t) || SQL_CONDITION.test(t));
 
 /** The file's simple assignments: targets, operator and right-hand side. */
 function assignmentsOf(stmts, lang) {
@@ -53,30 +55,35 @@ function assignmentsOf(stmts, lang) {
 /**
  * Request data in a file, followed through two levels of copies (`data = request.form`,
  * `name = data[...]`).
- * @returns {(code:string, strings:object[]) => boolean} whether a piece of statement code carries it
+ * `params`: handler parameters filled from the request (FastAPI query/body, Flask path parts), each
+ * set only within its function's lines.
+ * @returns {(code:string, strings:object[], line?:number) => boolean} whether a piece of statement code carries it
  */
-export function requestTaint(stmts, { lang, request }, assignments = assignmentsOf(stmts, lang)) {
+export function requestTaint(stmts, { lang, request, params = [] }, assignments = assignmentsOf(stmts, lang)) {
   const tainted = new Set();
   let pattern = null;
-  const taints = (code, strings) => {
+  const taints = (code, strings, line) => {
     const text = withInterpolations(code, strings);
-    return request.test(text) || Boolean(pattern?.test(text));
+    if (request.test(text) || pattern?.test(text)) return true;
+    return line !== undefined && params.some((p) => line >= p.from && line <= p.to && p.re?.test(text));
   };
   for (let pass = 0; pass < 2; pass++) {
-    for (const a of assignments) if (taints(a.rhs, a.strings)) a.targets.forEach((t) => tainted.add(t));
+    for (const a of assignments) if (taints(a.rhs, a.strings, a.stmt.line)) a.targets.forEach((t) => tainted.add(t));
     pattern = namesPattern(tainted);
   }
   return taints;
 }
 
 /** A finding for SQL built by string formatting, critical when request data is visible in it. */
-export const builtSqlFinding = (file, { line, tainted }, snippet) => ({
+export const builtSqlFinding = (file, { line, tainted, whole }, snippet) => ({
   ruleId: 'sql-injection',
   category: 'security',
   severity: tainted ? 'critical' : 'medium',
   file,
   line,
-  message: tainted
+  message: whole
+    ? 'The whole SQL query comes from the request, so anyone can run any query on the database. Keep the SQL fixed in the code and pass values as parameters.'
+    : tainted
     ? 'SQL text is built from request data with string formatting. Anyone can rewrite the query; pass values as query parameters instead.'
     : 'SQL text is built with string formatting. If any of these values can come from a user, they can rewrite the query; pass them as query parameters instead.',
   snippet,
@@ -93,9 +100,9 @@ const unwrapSql = (arg) => SQL_WRAPPER.exec(arg)?.[1].trim() ?? arg;
  *   request: request data in statement code; sink: query calls (global regex) ending at their "("
  * @returns {{line:number, tainted:boolean}[]} one per statement; tainted when request data is visible
  */
-export function builtSqlCalls(stmts, { lang, request, sink, shared }) {
+export function builtSqlCalls(stmts, { lang, request, sink, shared, params }) {
   const assignments = assignmentsOf(stmts, lang);
-  const taints = requestTaint(stmts, { lang, request }, assignments);
+  const taints = requestTaint(stmts, { lang, request, params }, assignments);
   const isFixed = fixedSql(stmts, lang, shared);
 
   const assignmentAt = new Map(assignments.map((a) => [a.stmt, a]));
@@ -110,11 +117,11 @@ export function builtSqlCalls(stmts, { lang, request, sink, shared }) {
     if (a.op === '+=') {
       if (!known) return;
       known.built ||= (formats(a.rhs, lang) || /^[A-Za-z_]/.test(a.rhs)) && !isFixed(a.rhs, a.strings, a.stmt.line);
-      known.tainted ||= taints(a.rhs, a.strings);
+      known.tainted ||= taints(a.rhs, a.strings, a.stmt.line);
     } else if (sqlTextIn(a.rhs, a.strings)) {
-      sqlVars.set(name, { built: formats(a.rhs, lang) && !isFixed(a.rhs, a.strings, a.stmt.line), tainted: taints(a.rhs, a.strings) });
+      sqlVars.set(name, { built: formats(a.rhs, lang) && !isFixed(a.rhs, a.strings, a.stmt.line), tainted: taints(a.rhs, a.strings, a.stmt.line) });
     } else if (sqlVars.has(formattedVar(a.rhs))) {
-      sqlVars.set(name, { built: sqlVars.get(formattedVar(a.rhs)).built || !isFixed(a.rhs, a.strings, a.stmt.line), tainted: sqlVars.get(formattedVar(a.rhs)).tainted || taints(a.rhs, a.strings) });
+      sqlVars.set(name, { built: sqlVars.get(formattedVar(a.rhs)).built || !isFixed(a.rhs, a.strings, a.stmt.line), tainted: sqlVars.get(formattedVar(a.rhs)).tainted || taints(a.rhs, a.strings, a.stmt.line) });
     } else {
       sqlVars.delete(name); // reassigned to something that is not SQL
     }
@@ -130,7 +137,14 @@ export function builtSqlCalls(stmts, { lang, request, sink, shared }) {
     });
     if (hit !== undefined) {
       const varName = sqlVars.has(hit) ? hit : formattedVar(hit);
-      out.push({ line: s.line, tainted: taints(hit, s.strings) || Boolean(sqlVars.get(varName)?.tainted) });
+      out.push({ line: s.line, tainted: taints(hit, s.strings, s.line) || Boolean(sqlVars.get(varName)?.tainted) });
+    } else if ([...s.code.matchAll(sink)].some((m) => {
+      // The whole query comes from the request: cursor.execute(request.GET['sql']).
+      if (!/\.(?:execute|executescript|raw|Query|QueryRow|Exec|QueryContext|QueryRowContext|ExecContext)\s*\($/.test(m[0])) return false;
+      const first = unwrapSql(callArgs(s.code, m.index + m[0].length - 1)[0] ?? '');
+      return first && !/\$[SF]\d+/.test(first) && taints(first, s.strings, s.line);
+    })) {
+      out.push({ line: s.line, tainted: true, whole: true });
     }
     if (assignmentAt.has(s)) track(assignmentAt.get(s));
   }

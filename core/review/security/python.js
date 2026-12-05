@@ -4,15 +4,17 @@
 // collected per file and judged once every file is read, because login decorators and FastAPI
 // dependencies are usually defined in another module.
 import { posix } from 'node:path';
-import { statements, callArgs, stringsIn } from './statements.js';
+import { statements, callArgs, stringsIn, namesPattern } from './statements.js';
 import { builtSqlCalls, builtSqlFinding, requestTaint } from './stringSql.js';
 import { AUTH_NAME } from './guards.js';
 import { findPythonFlows } from './pyflows.js';
 import { isPublicPath, MUTATING } from './routes.js';
+import { findNamedSecrets } from './secrets.js';
 
 // Request data in Flask, Django, FastAPI/Starlette and aiohttp handlers.
 const REQUEST = /\brequest\.(?:args|form|values|json|data|files|cookies|headers|GET|POST|FILES|COOKIES|query_params|path_params|match_info|query|body|get_json|post|stream|url|full_path|referrer)\b/;
-const SQL_SINK = /\.(?:execute|executemany|executescript|mogrify|raw)\s*\(/g;
+// Query calls, and SQLAlchemy's text() wherever it is used (`.filter(text(...))`).
+const SQL_SINK = /\.(?:execute|executemany|executescript|mogrify|raw)\s*\(|(?<![\w.])(?:sa\.|sqlalchemy\.)?text\s*\(/g;
 const SHELL_SINK = /\bos\.(?:system|popen)\s*\(/g;
 // @app.route('/x'), @bp.post('/x'), @router.get('/x')
 const ROUTE = /^@(\w+)\.(route|api_route|get|post|put|patch|delete)\s*\(\s*\$S(\d+)/;
@@ -48,6 +50,49 @@ function functionsOf(stmts, lines) {
     // `current_user: CurrentUser` -> CurrentUser
     const types = [...def[2].matchAll(/\w+\s*:\s*([\w.]+)/g)].map((m) => m[1]);
     out.push({ name: def[1], line: s.line, decorators, types, body: lines.slice(s.line - 1, lastLine).join('\n'), text: lines.slice(firstLine - 1, lastLine).join('\n') });
+  });
+  return out;
+}
+
+// Handler parameters the framework fills with something other than request data.
+const NOT_FROM_REQUEST = /^(?:self|cls|request|req|db|session|conn|background_tasks|response|websocket)$/;
+const NOT_FROM_REQUEST_TYPE = /\b(?:Request|Response|Session|AsyncSession|BackgroundTasks|WebSocket|Connection)\b|\b(?:Depends|Security)\(/;
+
+/**
+ * Parameters of route handlers: FastAPI fills them from the query string, path and body, Flask
+ * from the path (`/<name>`). Each is request data, but only inside its own function.
+ * @returns {{from:number, to:number, re:RegExp}[]}
+ */
+function handlerParams(stmts, django = false) {
+  const out = [];
+  stmts.forEach((s, k) => {
+    if (!DEF.test(s.code)) return;
+    let d = k - 1;
+    let route = false;
+    for (; d >= 0 && stmts[d].indent === s.indent && stmts[d].code.startsWith('@'); d--) route ||= ROUTE.test(stmts[d].code);
+    let list = callArgs(s.code, s.code.indexOf('('));
+    // GraphQL resolvers (graphene, strawberry): every argument after `info` comes from the query.
+    const info = list.findIndex((p) => /^info\b/.test(p));
+    if (!route && info >= 0 && /^(?:resolve_\w+|mutate)$/.test(DEF.exec(s.code)[1])) {
+      route = true;
+      list = list.slice(info + 1);
+    }
+    // Django views, def detail(request, question_id): the URL pattern fills what follows `request`.
+    const req = list.findIndex((p) => /^request\b/.test(p));
+    if (!route && django && req >= 0 && req <= 1 && list.length > req + 1) {
+      route = true;
+      list = list.slice(req + 1);
+    }
+    if (!route) return;
+    const names = new Set();
+    for (const p of list) {
+      const name = /^\*{0,2}(\w+)/.exec(p)?.[1];
+      if (name && !NOT_FROM_REQUEST.test(name) && !NOT_FROM_REQUEST_TYPE.test(p)) names.add(name);
+    }
+    let end = k + 1;
+    while (end < stmts.length && stmts[end].indent > s.indent) end++;
+    const re = namesPattern(names);
+    out.push({ from: s.line, to: end < stmts.length ? stmts[end].line - 1 : Infinity, re });
   });
   return out;
 }
@@ -110,14 +155,21 @@ export function collectPython(file, content) {
   const lines = content.split(/\r?\n/);
   const stmts = statements(content, 'python');
   const snippet = (line) => (lines[line - 1] ?? '').trim().slice(0, 300);
-  const findings = builtSqlCalls(stmts, { lang: 'python', request: REQUEST, sink: SQL_SINK }).map((hit) => builtSqlFinding(file, hit, snippet(hit.line)));
+  const params = handlerParams(stmts, /(?:^|\/)views(?:\.py$|\/)/.test(file));
+  const findings = builtSqlCalls(stmts, { lang: 'python', request: REQUEST, sink: SQL_SINK, params }).map((hit) => builtSqlFinding(file, hit, snippet(hit.line)));
 
-  const taints = requestTaint(stmts, { lang: 'python', request: REQUEST });
+  const taints = requestTaint(stmts, { lang: 'python', request: REQUEST, params });
   for (const s of stmts) {
-    const shell = [...s.code.matchAll(SHELL_SINK)].some((m) => taints(callArgs(s.code, m.index + m[0].length - 1)[0] ?? '', s.strings));
-    if (shell) findings.push({ ruleId: 'shell-injection', category: 'security', severity: 'high', file, line: s.line, snippet: snippet(s.line), message: 'A shell command is built from request data. Characters like ; or && let a user run any command; use subprocess.run with an argument list.' });
+    const args = [...s.code.matchAll(SHELL_SINK)].map((m) => callArgs(s.code, m.index + m[0].length - 1)[0] ?? '');
+    if (args.some((a) => taints(a, s.strings, s.line))) {
+      findings.push({ ruleId: 'shell-injection', category: 'security', severity: 'high', file, line: s.line, snippet: snippet(s.line), message: 'A shell command is built from request data. Characters like ; or && let a user run any command; use subprocess.run with an argument list.' });
+    } else if (args.some((a) => /[A-Za-z_]/.test(a.replace(/\$S\d+/g, '')))) {
+      // A command from a value passed in (`def run_cmd(cmd): os.popen(cmd)`): worth a look, and
+      // sqlLinks.js raises it when a caller passes request data.
+      findings.push({ ruleId: 'shell-injection', category: 'security', severity: 'low', file, line: s.line, snippet: snippet(s.line), message: 'A shell command is built from a value that is not fixed text. If any part of it can come from a user, they can run any command; use subprocess.run with an argument list.' });
+    }
   }
-  findings.push(...findPythonFlows(file, content, stmts, taints, snippet));
+  findings.push(...findPythonFlows(file, content, stmts, taints, snippet, (line) => params.some((p) => line >= p.from && line <= p.to)), ...findNamedSecrets(file, stmts, lines));
 
   const functions = functionsOf(stmts, lines);
   const defs = new Map(functions.map((f) => [f.name, GUARD_BODY.test(f.body)]));
