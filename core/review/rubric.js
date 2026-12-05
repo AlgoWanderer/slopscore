@@ -52,7 +52,7 @@ export const RULES = Object.freeze({
   'ts-suppressed': { title: 'Silenced type errors', points: 1, cap: 2 },
   'any-overuse': { title: 'Too much "any"', points: 1, cap: 3 },
   // hygiene
-  'env-committed': { title: '.env file committed', points: 6, cap: 10 },
+  'env-committed': { title: '.env file committed', points: { high: 6, low: 1 }, cap: 10 },
   'deps-committed': { title: 'Installed packages committed', points: 4, cap: 6 },
   'large-binary': { title: 'Large binary committed', points: 1, cap: 3 },
   'no-gitignore': { title: 'No .gitignore', points: 2, cap: 2 },
@@ -111,7 +111,7 @@ export const sizeFactor = (sourceLines) => Math.max(1, sourceLines / 5000);
  * user text, or a regex that could hang. They are listed so a reader can check them, but cost nothing:
  * points are kept for problems the review can show.
  */
-const LEADS = Object.freeze({ 'eval-call': ['medium', 'low'], xss: ['low'], redos: ['low'], 'unsafe-deserialize': ['low'], 'signing-key-hardcoded': ['low'], 'mass-assignment': ['low'] });
+const LEADS = Object.freeze({ 'eval-call': ['medium', 'low'], xss: ['low'], redos: ['low'], 'unsafe-deserialize': ['low'], 'signing-key-hardcoded': ['low'], 'mass-assignment': ['low'], 'route-no-auth': ['low'], 'unsafe-html': ['low'] });
 export const isLead = (finding) => Boolean(LEADS[finding.ruleId]?.includes(finding.severity));
 
 const SEVERITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };

@@ -195,6 +195,11 @@ describe('quality', () => {
     expect(secrets.map((f) => [f.ruleId, f.file, f.line])).toEqual([['secret-possible', 'src/api.tsx', 1]]);
   });
 
+  it('does not take a regex describing tokens for a token', () => {
+    const files = [{ path: 'src/bearer.ts', content: "const TOKEN_STRINGS = '[A-Za-z0-9._~+/-]+=*';\nexport const re = new RegExp(TOKEN_STRINGS);\n" }];
+    expect(reviewRepo(repo(files)).categories[0].findings).toEqual([]);
+  });
+
   it('parses TypeScript by stripping types, keeping line numbers', () => {
     const ts = 'type A = { a: number };\nfunction f(x: A): void {\n  try { g(x); } catch {}\n}\n';
     expect(checkQuality('src/a.ts', ts, 'TypeScript').map((f) => [f.ruleId, f.line])).toEqual([['empty-catch', 3]]);
@@ -258,8 +263,10 @@ describe('false positives from a real Python + Electron repository', () => {
       'el.innerHTML = `<p>${DOMPurify.sanitize(body)}</p>`;',
       'el.innerHTML = "<b>" + name + "</b>";',
       'el.innerHTML = html;',
+      'el.innerHTML = location.hash.slice(1);',
     ].join('\n');
-    expect(security('ui.js', js, 'JavaScript')).toEqual(['unsafe-html:medium:5', 'unsafe-html:medium:6']);
+    // A plain variable is worth a look (low, no points); visible user input is medium.
+    expect(security('ui.js', js, 'JavaScript')).toEqual(['unsafe-html:low:5', 'unsafe-html:low:6', 'unsafe-html:medium:7']);
   });
 
   it('knows which YAML loaders and pickle uses are risky', () => {

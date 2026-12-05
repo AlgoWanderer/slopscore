@@ -40,6 +40,20 @@ const lineOf = (content, needle) => {
  * Production dependencies with the most exact version available.
  * @returns {{ecosystem:'npm'|'PyPI', name:string, version:string, exact:boolean, file:string, line:number}[]}
  */
+const pyName = (name) => name.toLowerCase().replace(/[-_.]+/g, '-');
+
+/** Runtime dependencies a Python package declares (pyproject.toml, setup.py), or null if it declares none. */
+function declaredPythonDeps(byPath, dir) {
+  const text = [`${dir}pyproject.toml`, 'pyproject.toml', `${dir}setup.py`, 'setup.py'].map((p) => byPath.get(p) ?? '').join('\n');
+  const lists = [...text.matchAll(/(?:^|\n)\s*(?:dependencies|install_requires)\s*=\s*\[([\s\S]*?)\]/g)].map((m) => m[1]);
+  const poetry = text.match(/\[tool\.poetry\.dependencies\]([\s\S]*?)(?:\n\[|$)/)?.[1];
+  if (!lists.length && !poetry) return null;
+  const names = new Set();
+  for (const list of lists) for (const m of list.matchAll(/["']\s*([A-Za-z0-9][\w.-]*)/g)) names.add(pyName(m[1]));
+  if (poetry) for (const m of poetry.matchAll(/^\s*([A-Za-z0-9][\w.-]*)\s*=/gm)) names.add(pyName(m[1]));
+  return names;
+}
+
 export function collectDependencies(files) {
   const byPath = new Map(files.map((f) => [f.path, f.content]));
   const out = [];
@@ -65,8 +79,12 @@ export function collectDependencies(files) {
         if (version) out.push({ ecosystem: 'npm', name, version, range, exact: Boolean(locked), file: f.path, line: lineOf(f.content, `"${name}"`) });
       }
     } else if (/(?:^|\/)requirements[\w.-]*\.txt$/i.test(f.path) && !/dev|test/i.test(f.path)) {
+      // A package that declares its dependencies in pyproject.toml or setup.py ships those; a
+      // requirements.txt next to it pins tools for its own tests and docs.
+      const runtime = declaredPythonDeps(byPath, f.path.slice(0, f.path.lastIndexOf('/') + 1));
       f.content.split(/\r?\n/).forEach((text, i) => {
         const m = /^\s*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*==\s*([\w.]+)/.exec(text);
+        if (m && runtime && !runtime.has(pyName(m[1]))) return;
         if (m) out.push({ ecosystem: 'PyPI', name: m[1], version: m[2], exact: true, file: f.path, line: i + 1 });
       });
     }
@@ -140,10 +158,26 @@ export async function auditDependencies(files, { fetchImpl = fetch, timeoutMs = 
         message: `${dep.name} ${where} has a known vulnerability (${id})${summary}.${fixed ? ` Fixed in ${fixed}.` : ''}`,
       }];
     });
-    return { findings, checked: deps.length, limited: null };
+    return { findings: onePerPackage(findings), checked: deps.length, limited: null };
   } catch (err) {
     return { findings: [], checked: 0, limited: err?.name === 'AbortError' ? 'The vulnerability database did not answer in time.' : 'The vulnerability database could not be reached.' };
   } finally {
     clearTimeout(timer);
   }
+}
+
+const RANK = { critical: 0, high: 1, medium: 2, low: 3 };
+
+/** One finding per package: its worst advisory, with the others counted. One upgrade fixes them all. */
+function onePerPackage(findings) {
+  const byPackage = new Map();
+  for (const f of findings) {
+    const key = `${f.file}:${f.line}`;
+    byPackage.set(key, [...(byPackage.get(key) ?? []), f]);
+  }
+  return [...byPackage.values()].map((list) => {
+    const worst = [...list].sort((a, b) => RANK[a.severity] - RANK[b.severity])[0];
+    const more = list.length - 1;
+    return more ? { ...worst, message: `${worst.message} ${more} more known vulnerabilit${more === 1 ? 'y' : 'ies'} in the same version.` } : worst;
+  });
 }

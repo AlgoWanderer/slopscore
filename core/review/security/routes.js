@@ -108,10 +108,20 @@ function covers(usePath, routePath) {
   return routePath === usePath || routePath.startsWith(usePath.endsWith('/') ? usePath : `${usePath}/`);
 }
 
+// Sign-up is public by design: `POST /users` whose handler (the next lines) takes a password or
+// calls a sign-up function.
+const ACCOUNT_COLLECTION = /\/(?:users|accounts|members)\/?$/i;
+const SIGN_UP_CODE = /password|\b(?:create|register|signUp|signup)_?(?:User|Account|Member)\b/i;
+const HANDLER_LINES = 25;
+function isSignUp(route, lines) {
+  if (route.verb !== 'post' || !ACCOUNT_COLLECTION.test(route.path)) return false;
+  return SIGN_UP_CODE.test(lines.slice(route.line - 1, route.line - 1 + HANDLER_LINES).join('\n'));
+}
+
 /** Findings for unguarded routes, from JavaScript or Python route lists. */
 export function routeFindings(file, lines, routes) {
   return routes
-    .filter((r) => !r.guarded)
+    .filter((r) => !r.guarded && !isSignUp(r, lines))
     .map((r) => {
       const verb = r.verb.toUpperCase();
       const changes = MUTATING.has(r.verb);

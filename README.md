@@ -53,7 +53,7 @@ Rule changes are checked against real repositories before they ship:
 | nestjs/nest (260k lines) | 97 Clean |
 | expressjs/express | 99 Clean |
 | sindresorhus/ky | 98 Clean |
-| pallets/flask | 96 Clean |
+| pallets/flask | 97 Clean |
 | OWASP/NodeGoat (deliberately vulnerable) | 51 Sloppy |
 | appsecco/dvna (deliberately vulnerable) | 39 Pure slop |
 
@@ -67,6 +67,8 @@ GITHUB_TOKEN=$(gh auth token) npm run bench -- --save # make this run the new ba
 ```
 
 It currently finds 66 of the 76 labelled vulnerabilities (87%); 4 of those only as "worth a look" findings, which cost no points, and the report says how many. The ones it misses need an understanding of the app's intent: who may read or edit which record, and which pages are admin-only.
+
+It also checks the scores themselves: every deliberately vulnerable app should land under 70 and every clean repository at 90 or more. Currently 8 of 8 and 27 of 27 do, with 33 points between the highest vulnerable score and the lowest clean one. Against 12 repositories the rules were never tuned on, the five vulnerable apps scored 36 to 59 and the seven clean ones 92 to 98.
 
 ## How it works
 

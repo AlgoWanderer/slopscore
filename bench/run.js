@@ -127,6 +127,27 @@ for (const [repo, r] of Object.entries(results.clean)) {
   console.log(r.error ? `  ${repo}: ERROR ${r.error}` : `  ${repo.padEnd(46)} score ${String(r.score).padEnd(3)}${delta(r.score, b?.score)}  security ${r.security}${delta(r.security, b?.security)}${rules ? `  [${rules}]` : ''}`);
 }
 
+// Score accuracy: deliberately vulnerable apps should land under 70 ("Sloppy" or worse), clean
+// repositories at 90 or more ("Clean"), and every vulnerable app should score below every clean repo.
+const VULNERABLE_MAX = 69;
+const CLEAN_MIN = 90;
+const vulnScores = Object.values(results.vulnerable).filter((r) => !r.error).map((r) => r.score);
+const cleanScores = Object.values(results.clean).filter((r) => !r.error).map((r) => r.score);
+const pairs = vulnScores.flatMap((v) => cleanScores.map((c) => (v < c ? 1 : v === c ? 0.5 : 0)));
+results.accuracy = {
+  vulnerableRight: vulnScores.filter((s) => s <= VULNERABLE_MAX).length,
+  cleanRight: cleanScores.filter((s) => s >= CLEAN_MIN).length,
+  ordered: pairs.length ? Math.round((pairs.reduce((a, b) => a + b, 0) / pairs.length) * 1000) / 10 : null,
+  gap: vulnScores.length && cleanScores.length ? Math.min(...cleanScores) - Math.max(...vulnScores) : null,
+};
+const acc = results.accuracy;
+const accBefore = baseline?.accuracy;
+console.log('\nSCORE ACCURACY');
+console.log(`  vulnerable apps under 70     ${acc.vulnerableRight}/${vulnScores.length}${accBefore ? delta(acc.vulnerableRight, accBefore.vulnerableRight) : ''}`);
+console.log(`  clean repos at 90 or more    ${acc.cleanRight}/${cleanScores.length}${accBefore ? delta(acc.cleanRight, accBefore.cleanRight) : ''}`);
+console.log(`  pairs ranked right           ${acc.ordered}%${accBefore ? delta(acc.ordered, accBefore.ordered) : ''}`);
+console.log(`  gap (lowest clean - highest vulnerable)  ${acc.gap}${accBefore ? delta(acc.gap, accBefore.gap) : ''}`);
+
 console.log(`\nMISSED (${missed.length})`);
 for (const m of missed) console.log(`  ${m}`);
 console.log(`\n${Math.round((Date.now() - t0) / 1000)}s`);

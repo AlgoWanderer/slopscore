@@ -5,6 +5,14 @@ const ENV_FILE = /(?:^|\/)\.env(?:\.[\w-]+)?$/;
 const ENV_TEMPLATE = /\.(?:example|sample|template|dist|defaults?)$/i;
 const BIG_BINARY = 5 * 1024 * 1024;
 
+// A .env setting that holds a secret, and values that are only stand-ins for one.
+const SECRET_SETTING = /^\s*(?:export\s+)?[\w.]*(?:SECRET|PASSWORD|PASSWD|PWD|TOKEN|API_?KEY|PRIVATE|CREDENTIAL|AUTH)[\w.]*\s*=\s*(.*)$/i;
+const STAND_IN = /^["']?(?:|change[\s_-]?(?:this|me|it)\w*|your[\w-]*|x{3,}|\*+|<[^>]*>|\$\{[^}]*\}|placeholder|example\w*|dummy|test|dev|secret|password|none|null|todo)["']?\s*(?:#.*)?$/i;
+const hasRealSecret = (content) => content.split(/\r?\n/).some((line) => {
+  const m = line.match(SECRET_SETTING);
+  return m && !line.trim().startsWith('#') && !STAND_IN.test(m[1].trim());
+});
+
 const finding = (ruleId, severity, file, message, line = 1) => ({ ruleId, category: 'hygiene', severity, file, line, message });
 
 /**
@@ -18,7 +26,12 @@ export function checkHygiene(entries, files) {
 
   for (const p of paths) {
     if (ENV_FILE.test(p) && !ENV_TEMPLATE.test(p) && !VENDORED.test(p) && !isNonProduction(p)) {
-      out.push(finding('env-committed', 'high', p, 'A .env file is committed. These usually hold passwords and API keys; add it to .gitignore and rotate anything in it.'));
+      const content = files.find((f) => f.path === p)?.content;
+      out.push(
+        content !== undefined && !hasRealSecret(content)
+          ? finding('env-committed', 'low', p, 'A .env file is committed, though its secrets are only placeholders ("changethis"). Fine as a template, but name it .env.example so real values never end up committed.')
+          : finding('env-committed', 'high', p, 'A .env file is committed. These usually hold passwords and API keys; add it to .gitignore and rotate anything in it.'),
+      );
     }
   }
 

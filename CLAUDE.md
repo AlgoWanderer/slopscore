@@ -8,7 +8,7 @@ with every lost point tied to a file and line.
   Never execute, install, import or build anything from a scanned repo.
 - Score honestly: judge measurable problems, never claim to detect AI-written code. No LLM in the score.
 - Every penalty must be explainable (rule, file, line, points). Calibrate rule changes against real repos
-  (NestJS ~97, Express ~99, ky ~98, Flask ~96, NodeGoat ~51, DVNA 39) and `npm run bench` before committing.
+  (NestJS ~97, Express ~99, ky ~98, Flask ~97, NodeGoat ~51, DVNA 39) and `npm run bench` (keep 8/8, 27/27) before committing.
 - Files under ~300 lines. No secrets in the repo. Commits are authored by Arnav only, no co-author lines.
 - After `npm i -w <workspace>`, check that workspace's package.json actually lists the new dependency.
 
@@ -18,7 +18,8 @@ with every lost point tied to a file and line.
   caps, gates, labels), review (orchestrates), cli.
 - `core/review/security/` security review. JS/TS: requests (request-data tracking), secrets, injection
   (SQL, NoSQL, shell, deserialize, code eval, XXE, open redirect) and jsflows (SSRF, path traversal,
-  prototype pollution, RegExp from request, mass assignment), routes (collected per file, resolved once all
+  prototype pollution, RegExp from request, mass assignment), sqlLinks (any language: SQL glued inside
+  a helper becomes critical when a caller in any file passes request data in), routes (collected per file, resolved once all
   files are read), guards (login checks judged by their code, across files), idor. Python and Go:
   statements (line-based statement splitter), stringSql (SQL built by formatting, through text()/
   sql.SQL()), python (SQL, shell, Flask/FastAPI routes), pyflows (eval/exec, pickle/yaml, SSRF,

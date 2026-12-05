@@ -15,7 +15,7 @@
       "findings": 12
     },
     "anxolerd/dvpwa": {
-      "score": 83,
+      "score": 59,
       "found": 3,
       "leadOnly": 0,
       "total": 3,
@@ -29,7 +29,7 @@
       "findings": 20
     },
     "0c34/govwa": {
-      "score": 72,
+      "score": 59,
       "found": 6,
       "leadOnly": 0,
       "total": 6,
@@ -43,7 +43,7 @@
       "findings": 132
     },
     "erev0s/VAmPI": {
-      "score": 72,
+      "score": 59,
       "found": 5,
       "leadOnly": 1,
       "total": 8,
@@ -74,7 +74,7 @@
       "rules": {}
     },
     "pallets/flask": {
-      "score": 96,
+      "score": 97,
       "security": 2,
       "rules": {
         "eval-call": 2
@@ -91,7 +91,7 @@
       "rules": {}
     },
     "coleifer/peewee": {
-      "score": 93,
+      "score": 95,
       "security": 1,
       "rules": {
         "unsafe-deserialize": 1
@@ -103,18 +103,17 @@
       "rules": {}
     },
     "gothinkster/node-express-realworld-example-app": {
-      "score": 91,
-      "security": 3,
+      "score": 94,
+      "security": 2,
       "rules": {
-        "route-no-auth": 1,
         "signing-key-hardcoded": 2
       }
     },
     "gothinkster/flask-realworld-example-app": {
-      "score": 95,
-      "security": 4,
+      "score": 100,
+      "security": 3,
       "rules": {
-        "route-no-auth": 3,
+        "route-no-auth": 2,
         "signing-key-hardcoded": 1
       }
     },
@@ -126,11 +125,9 @@
       }
     },
     "fastapi/full-stack-fastapi-template": {
-      "score": 84,
-      "security": 1,
-      "rules": {
-        "route-no-auth": 1
-      }
+      "score": 95,
+      "security": 0,
+      "rules": {}
     },
     "fastify/fastify": {
       "score": 96,
@@ -163,20 +160,20 @@
       "rules": {}
     },
     "encode/starlette": {
-      "score": 95,
+      "score": 99,
       "security": 0,
       "rules": {}
     },
     "pallets/werkzeug": {
-      "score": 89,
+      "score": 96,
       "security": 3,
       "rules": {
-        "unsafe-html": 1,
-        "eval-call": 2
+        "eval-call": 2,
+        "unsafe-html": 1
       }
     },
     "pallets/jinja": {
-      "score": 89,
+      "score": 96,
       "security": 3,
       "rules": {
         "eval-call": 2,
@@ -184,11 +181,9 @@
       }
     },
     "miguelgrinberg/microblog": {
-      "score": 94,
-      "security": 1,
-      "rules": {
-        "route-no-auth": 1
-      }
+      "score": 97,
+      "security": 0,
+      "rules": {}
     },
     "fastapi/sqlmodel": {
       "score": 98,
@@ -327,5 +322,11 @@
       "total": 1,
       "leadOnly": 0
     }
+  },
+  "accuracy": {
+    "vulnerableRight": 8,
+    "cleanRight": 27,
+    "ordered": 100,
+    "gap": 33
   }
 }

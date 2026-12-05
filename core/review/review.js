@@ -1,6 +1,7 @@
 // Runs every check over an unpacked repository and scores it. Read-only: no repository code runs.
 import { findSecurityIssues } from './security/index.js';
 import { findPatternIssues } from './security/patterns.js';
+import { linkSqlToRequests } from './security/sqlLinks.js';
 import { findKeysInText, KEY_FORMATS, entropy } from './security/secrets.js';
 import { languageOf, isOwnSource, isTestFile, isNonProduction, EXAMPLE, looksGenerated, VENDORED, LOCKFILE, MINIFIED } from './source.js';
 const QUOTED = /(['"`])((?:\\.|(?!\1).){4,})\1/g;
@@ -91,6 +92,8 @@ function classifySecret(finding, lineText, nextLines) {
   if (best.length < 12 || entropy(best) < 3.2) return null;
   // 'test-release-credential', 'dummy-password-123': values that say they are not real.
   if (/(?:^|[-_.\s])(?:test|fake|dummy|mock|sample|example|placeholder|changeme)(?:$|[-_.\s\d])/i.test(best)) return null;
+  // A regex pattern ('[A-Za-z0-9._~+/-]+=*') describes what a token looks like; it is not one.
+  if (/^\^?\[[^\]]+\][+*?{]|\\[dws]|\(\?[:=!]/.test(best)) return null;
   return { ...finding, ruleId: 'secret-possible', severity: 'medium', message: 'A secret-looking value is written directly in the code. If it is real, move it to an environment variable and rotate it.' };
 }
 import { checkHygiene } from './hygiene.js';
@@ -189,6 +192,7 @@ export function reviewRepo({ files, entries }, { dependencies } = {}) {
 
   const checked = Boolean(dependencies && !dependencies.limited);
   const findings = [...securityFindings(sources), ...textSecretFindings(files), ...findPatternIssues(files), ...checkHygiene(entries, files)];
+  linkSqlToRequests(findings, sources, files);
   if (checked) findings.push(...dependencies.findings);
   for (const s of production) {
     // Two checks can flag the same line for the same rule (a data-flow check and a pattern); the

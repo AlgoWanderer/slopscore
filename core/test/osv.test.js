@@ -52,6 +52,13 @@ describe('collectDependencies', () => {
     expect(rangeAllows('4.17.15', '4.17.19')).toBe(false); // pinned
   });
 
+  it('skips requirements.txt pins that a package does not declare as its own dependencies', () => {
+    const pyproject = { path: 'pyproject.toml', content: '[project]\nname = "x"\ndependencies = [\n  "certifi",\n  "httpcore==1.*",\n]\n' };
+    const req = { path: 'requirements.txt', content: 'cryptography==45.0.7\nhttpcore==1.0.0\n' };
+    expect(collectDependencies([pyproject, req]).map((d) => d.name)).toEqual(['httpcore']);
+    expect(collectDependencies([req]).map((d) => d.name)).toEqual(['cryptography', 'httpcore']);
+  });
+
   it('skips dependencies of examples and tests', () => {
     expect(collectDependencies([{ path: 'examples/celery/requirements.txt', content: 'celery==4.0.0\n' }])).toEqual([]);
   });
@@ -72,6 +79,16 @@ describe('auditDependencies', () => {
     expect(result.findings).toEqual([
       expect.objectContaining({ ruleId: 'dep-vuln', severity: 'high', file: 'package.json', message: expect.stringContaining('Fixed in 4.17.19') }),
     ]);
+  });
+
+  it('reports a package with several advisories once, at its worst', async () => {
+    const fetchImpl = async (url, init) => {
+      if (url.endsWith('/querybatch')) return Response.json({ results: JSON.parse(init.body).queries.map(() => ({ vulns: [{ id: 'A' }, { id: 'B' }, { id: 'C' }] })) });
+      const id = url.split('/').at(-1);
+      return Response.json({ id, database_specific: { severity: id === 'B' ? 'CRITICAL' : 'MODERATE' }, affected: [] });
+    };
+    const result = await auditDependencies([{ path: 'requirements.txt', content: 'pyyaml==5.1\n' }], { fetchImpl });
+    expect(result.findings).toEqual([expect.objectContaining({ severity: 'critical', message: expect.stringContaining('2 more known vulnerabilities') })]);
   });
 
   it('reports a limited check instead of failing when OSV is unreachable', async () => {

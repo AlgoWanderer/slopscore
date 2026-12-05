@@ -82,7 +82,8 @@ function astChecks(file, parsed) {
       out.push(f('eval-call', 'security', 'medium', file, line, 'new Function() turns a string into code, with the same risks as eval().'));
     }
     if (node.type === 'AssignmentExpression' && node.left?.type === 'MemberExpression' && ['innerHTML', 'outerHTML'].includes(node.left.property?.name) && !isSafeHtml(node.right) && !test) {
-      out.push(f('unsafe-html', 'security', 'medium', file, line, `Setting ${node.left.property.name} from a variable can let attackers inject scripts (XSS). Use textContent or sanitize first.`));
+      const fromUser = USER_INPUT.test(parsed.code.slice(node.right.start, node.right.end));
+      out.push(f('unsafe-html', 'security', fromUser ? 'medium' : 'low', file, line, `Setting ${node.left.property.name} from ${fromUser ? 'user input' : 'a variable'} can let attackers inject scripts (XSS)${fromUser ? '' : ' if the value ever holds user text'}. Use textContent or sanitize first.`));
     }
     if (isFunction(node) && node.loc && !test) {
       const lines = node.loc.end.line - node.loc.start.line + 1;
@@ -99,8 +100,8 @@ function astChecks(file, parsed) {
 }
 
 const PY_BARE_EXCEPT = /^\s*except\s*:/;
-// Optional imports and iterator ends are routinely ignored on purpose.
-const PY_IDIOM_EXCEPT = /^\s*except\s*\(?\s*(?:ImportError|ModuleNotFoundError|StopIteration|KeyboardInterrupt|FileNotFoundError)\b/;
+// Ignoring one named exception (`except KeyError: pass`) is a decision; ignoring every error is not.
+const PY_BROAD_EXCEPT = /^\s*except\s*(?::|\(?\s*(?:Exception|BaseException)\s*(?:\)|:|\s+as\b))/;
 const PY_USER_INPUT = /\brequest\.|\binput\(|sys\.argv|\bform\[|\bargs\.get\(|\bparams\b/;
 const USER_INPUT = /\breq(?:uest)?\.(?:body|query|params|headers|cookies)|location\.(?:hash|search)|\bprompt\(/;
 const PY_PASS_EXCEPT = /^\s*except(?:\s+[\w.(), ]+)?(?:\s+as\s+\w+)?\s*:\s*(?:pass|\.\.\.)\s*$/;
@@ -147,7 +148,7 @@ function lineChecks(file, content, lang) {
       // "pass  # reason" or a comment line in the block means the author chose to ignore it.
       const explained = /#/.test(text.replace(/^[^#]*:/, '')) || /#/.test(next) || /^\s*#/.test(lines[i + 1] ?? '');
       const swallowed = !explained && (PY_PASS_EXCEPT.test(text) || (/^\s*except\b[^:]*:\s*$/.test(text) && /^\s*pass\s*$/.test(next)));
-      if (!test && swallowed && !PY_IDIOM_EXCEPT.test(text)) {
+      if (!test && swallowed && PY_BROAD_EXCEPT.test(text)) {
         out.push(f('empty-catch', 'reliability', 'medium', file, line, 'This except block does nothing, so errors disappear silently.'));
       } else if (!test && !swallowed && PY_BARE_EXCEPT.test(text)) {
         out.push(f('bare-except', 'reliability', 'low', file, line, 'A bare "except:" also catches Ctrl+C and system exits. Catch a specific exception.'));
@@ -171,7 +172,11 @@ function lineChecks(file, content, lang) {
       if (!test && /^\s*console\.(?:log|debug)\(/.test(text)) debug++;
       if (/\/\/\s*@ts-(?:ignore|nocheck)/.test(text)) tsSuppress++;
       if (lang === 'TypeScript') anyCount += (text.match(/:\s*any\b|\bas\s+any\b|<any>/g) ?? []).length;
-      if (!test && /\bdangerouslySetInnerHTML\s*[=:]/.test(text)) out.push(f('unsafe-html', 'security', 'medium', file, line, 'dangerouslySetInnerHTML renders raw HTML; unsanitized input here allows script injection (XSS).'));
+      if (!test && /\bdangerouslySetInnerHTML\s*[=:]/.test(text)) {
+        // Like innerHTML: worth a look (low) unless user input is visible in it.
+        const fromUser = USER_INPUT.test(text);
+        out.push(f('unsafe-html', 'security', fromUser ? 'medium' : 'low', file, line, `dangerouslySetInnerHTML renders raw HTML${fromUser ? ' from user input' : ''}; unsanitized input here allows script injection (XSS).`));
+      }
     }
   });
 
